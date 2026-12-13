@@ -21,3 +21,9 @@
 - https://dependencytrack.org/
 
 Не утверждаем отсутствие поддержки ФСТЭК или Astra Linux у конкурентов без отдельной проверки.
+
+## Уточнение по официальной документации (13.12.2026)
+- GitLab: сканирование контейнеров доступно на нескольких тарифах; нельзя считать весь функционал платным. https://docs.gitlab.com/user/application_security/container_scanning/
+- Snyk: команда container sbom поддерживает CycloneDX и SPDX; документация указывает Enterprise и Early Access. https://docs.snyk.io/developer-tools/snyk-cli/commands/container-sbom
+- Anchore: подтверждены SBOM, политики допуска, экспорт и сравнение SBOM. https://docs.anchore.com/current/docs/overview/capabilities/ и https://docs.anchore.com/current/docs/overview/concepts/policy/policies/
+- Aqua и Dependency-Track: строки предварительные, детальная проверка документации ещё нужна.
