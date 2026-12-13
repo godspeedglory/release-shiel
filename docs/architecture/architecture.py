@@ -1,0 +1,62 @@
+from pathlib import Path
+out=Path(__file__).with_suffix('.svg')
+a=['<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080"><rect width="1920" height="1080" fill="#ffffff"/><defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#445970"/></marker></defs>']
+def t(x,y,s,n=24,c='#142b45',w=400,h='start'):
+ a.append(f'<text x="{x}" y="{y}" font-family="Arial" font-size="{n}" fill="{c}" font-weight="{w}" text-anchor="{h}">{s}</text>')
+def rect(x,y,b,l,c,k='none'):
+ a.append(f'<rect x="{x}" y="{y}" width="{b}" height="{l}" rx="16" fill="{c}" stroke="{k}" stroke-width="2"/>')
+def link(d,dash=''):
+ a.append(f'<path d="M{d}" fill="none" stroke="#445970" stroke-width="3" stroke-dasharray="{dash or "none"}" marker-end="url(#arrow)"/>')
+def box(x,y,b,title,sub,c='#142b45',bg='#ffffff'):
+ a.append('<g>')
+ rect(x,y,b,80 if x==1548 else 104,bg,'#c2d0de')
+ t(x+b/2,y+(32 if x==1548 else 42),title,28,c,700,'middle')
+ t(x+b/2,y+(63 if x==1548 else 78),sub,23,'#334962',400,'middle')
+ a.append('</g>')
+t(48,70,'RELEASE SHIELD',52,'#142b45',700)
+t(540,68,'От исходного кода до проверенного релиза',37)
+t(1870,65,'SCHK   /   93ea7cc',25,'#385679',700,'end')
+for y,title,bg,c in [(104,'01   ИНФРАСТРУКТУРА CI/CD','#edf4ff','#2258a0'),(378,'02   ПРОВЕРКИ БЕЗОПАСНОСТИ','#f2effc','#604294'),(628,'03   РАЗВЁРТЫВАНИЕ','#e6f7f3','#006958'),(842,'04   ВИЗУАЛИЗАЦИЯ','#f0f3f6','#405775')]:
+ rect(30,y,1860,{104:259,378:235,628:199,842:208}[y],bg)
+ t(58,y+39,title,24,c,700)
+for i,(s,u) in enumerate([('Разработчик','Исходный код'),('GitLab CE','Локально · main'),('GitLab Runner','Тег docker'),('Lint → pytest','≥ 9,0  /  ≥ 80%'),('Kaniko','Сборка образа'),('Docker Registry','localhost:5050')]):
+ x=58+i*308
+ box(x,166,264,s,u)
+ if i:link(f'{x-44} 218H{x-4}')
+link('190 270V301H243')
+t(258,310,'GitHub  ·  общий репозиторий команды',25,'#2258a0',700)
+t(258,341,'Отдельный remote, без автосинхронизации с GitLab',22)
+link('1422 270V461')
+t(1442,336,'IMAGE_DIGEST',21)
+link('1730 270V326H1859V470H1836')
+link('1859 427V561H1836')
+box(1548,430,284,'Syft','CycloneDX SBOM')
+box(1548,521,284,'Trivy','Уязвимости')
+# Compact parallel cards
+
+box(1090,465,397,'OPA · Rego','Dockerfile + SBOM + Trivy')
+link('1548 475H1491')
+link('1548 561H1519V541H1491')
+box(533,465,485,'Security Gate','SHA-256 · сборка и 3 отчёта')
+link('1090 517H1022')
+link('1422 326H949V461')
+box(58,465,388,'BLOCKED','Деплой остановлен','#ac253f','#fff2f3')
+link('533 517H450')
+link('775 569V691')
+box(533,695,485,'ALLOWED','main + DEPLOY_ENABLED=true','#006958')
+box(1070,695,342,'Деплой по SSH','После сверки релиза')
+link('1018 747H1066')
+box(1464,695,397,'FastAPI в Docker','non-root · read-only · cap-drop ALL')
+link('1412 747H1460')
+t(58,723,'Образ по дайджесту',28,'#006958',700)
+t(58,765,'image@sha256:…',24)
+link('564 569V592H486V907','9 7')
+box(58,911,471,'Артефакты безопасности','SBOM · Trivy · OPA · решение Gate')
+link('529 963H853','9 7')
+t(692,943,'Ручной перенос',23,'#405775',700,'middle')
+t(692,1001,'public/reports',22,'#405775',400,'middle')
+box(857,911,435,'Security Dashboard','Локальные файлы · React')
+link('1292 963H1509')
+t(1401,943,'Печать',23,'#405775',700,'middle')
+box(1513,911,348,'Паспорт релиза','Сохранение в PDF')
+out.write_text(''.join(a)+'</svg>',encoding='utf8')

@@ -15,6 +15,7 @@ variables:
   PYTHONDONTWRITEBYTECODE: "1"
   PYTHONUNBUFFERED: "1"
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  SECURITY_INSECURE_REGISTRY: "true"
 
 default:
   tags:
@@ -77,6 +78,7 @@ build-job:
 
   script:
     - mkdir -p /kaniko/.docker
+    - mkdir -p artifacts
 
     - |
       echo "{\"auths\":{\"$CI_REGISTRY\":{\"username\":\"$CI_REGISTRY_USER\",\"password\":\"$CI_REGISTRY_PASSWORD\"}}}" > /kaniko/.docker/config.json
@@ -86,7 +88,23 @@ build-job:
         --context "${CI_PROJECT_DIR}" \
         --dockerfile "${CI_PROJECT_DIR}/Dockerfile" \
         --destination "${DOCKER_IMAGE_PROD}" \
+        --digest-file "${CI_PROJECT_DIR}/artifacts/image-digest.txt" \
         --insecure-registry localhost:5050
+
+    - test -s artifacts/image-digest.txt
+
+    - |
+      printf 'IMAGE_DIGEST=%s\n' "$(cat artifacts/image-digest.txt)" > artifacts/build.env
+
+    - cat artifacts/build.env
+
+  artifacts:
+    paths:
+      - artifacts/image-digest.txt
+      - artifacts/build.env
+    reports:
+      dotenv: artifacts/build.env
+    expire_in: 30 days
 
   allow_failure: false
 
@@ -97,6 +115,12 @@ build-job:
 sbom-job:
   stage: security
   image: python:3.11-slim-bookworm
+
+  cache:
+    key: syft-tools-v1
+    paths:
+      - .tools/bin/
+    policy: pull-push
 
   script:
     - mkdir -p artifacts
@@ -115,6 +139,11 @@ sbom-job:
 trivy-job:
   stage: security
   image: python:3.11-slim-bookworm
+  cache:
+    key: trivy-db
+    paths:
+      - .tools/cache/trivy/
+    policy: pull-push
 
   script:
     - mkdir -p artifacts
@@ -132,6 +161,13 @@ trivy-job:
 
 opa-job:
   stage: security
+  needs:
+    - job: build-job
+      artifacts: true
+    - job: sbom-job
+      artifacts: true
+    - job: trivy-job
+      artifacts: true
   image: python:3.11-slim-bookworm
 
   script:
@@ -160,6 +196,7 @@ security-gate-job:
   image: python:3.11-slim-bookworm
 
   dependencies:
+    - build-job
     - sbom-job
     - trivy-job
     - opa-job
@@ -206,6 +243,7 @@ deploy-job:
       python -c "
       import json
       import os
+      import re
       from pathlib import Path
 
       report = json.loads(
@@ -230,39 +268,32 @@ deploy-job:
           if not value or release.get(key) != value:
               raise SystemExit(f'RELEASE IDENTITY MISMATCH: {key}')
 
+      digest = release.get('digest')
+
+      if not isinstance(digest, str) or not re.fullmatch(
+          r'sha256:[a-f0-9]{64}', digest
+      ):
+          raise SystemExit('INVALID OR MISSING IMAGE DIGEST')
+
+      image_ref = os.environ['CI_REGISTRY_IMAGE'] + '@' + digest
+
+      Path('artifacts/deploy-image.txt').write_text(
+          image_ref,
+          encoding='utf-8'
+      )
+
       print('SECURITY GATE: RELEASE ALLOWED')
       print('RELEASE IDENTITY: VERIFIED')
+      print('VERIFIED IMAGE: ' + image_ref)
       "
 
+    - export DEPLOY_IMAGE="$(cat artifacts/deploy-image.txt)"
+    - test -n "$DEPLOY_IMAGE"
+
     - |
-      printf '%s' "$CI_REGISTRY_PASSWORD" | \
       ssh -o StrictHostKeyChecking=yes \
         -i ~/.ssh/key "$SSH_USER@$SSH_HOST" \
-        "sudo docker login \
-        --username '$CI_REGISTRY_USER' \
-        --password-stdin '$CI_REGISTRY'"
-
-    - |
-      ssh -o StrictHostKeyChecking=yes \
-        -i ~/.ssh/key "$SSH_USER@$SSH_HOST" "
-        set -e
-
-        sudo docker pull '$DOCKER_IMAGE_PROD'
-
-        sudo docker stop release-shield-app || true
-        sudo docker rm release-shield-app || true
-
-        sudo docker run -d \
-          --name release-shield-app \
-          --restart unless-stopped \
-          --user 10001:10001 \
-          --cap-drop=ALL \
-          --security-opt=no-new-privileges:true \
-          --read-only \
-          --tmpfs /tmp:rw,noexec,nosuid,size=64m \
-          -p 8000:8000 \
-          '$DOCKER_IMAGE_PROD'
-      "
+        "sudo -n /usr/local/sbin/release-shield-deploy '$DEPLOY_IMAGE'"
 
     - echo "RELEASE SHIELD - Deployment complete"
 

@@ -1,0 +1,26 @@
+{
+    "project": "RELEASE SHIELD",
+    "team": "SCHK",
+    "version": "1.0.0",
+    "release": {
+        "commit_sha": "eb9056c07603edfa661e7401bf012e9846719d9f",
+        "pipeline_id": "3",
+        "image": "localhost:5050/schk/release-shield:eb9056c07603edfa661e7401bf012e9846719d9f"
+    },
+    "timestamp": "2026-12-13T14:28:25.657018+00:00",
+    "decision": "BLOCKED",
+    "deploy_allowed": false,
+    "summary": {
+        "critical_vulnerabilities": 0,
+        "high_vulnerabilities": 21,
+        "opa_violations": 0,
+        "blocking_reasons": 1
+    },
+    "violations": [
+        {
+            "code": "SG-004",
+            "message": "High vulnerabilities detected: 21"
+        }
+    ],
+    "exit_code": 1
+}
