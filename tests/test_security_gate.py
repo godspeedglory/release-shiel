@@ -75,8 +75,24 @@ def create_reports(
             },
             "components": [
                 {
+                    "bom-ref": "fastapi",
                     "name": "fastapi",
                     "version": "0.168.0"
+                },
+                {
+                    "bom-ref": "starlette",
+                    "name": "starlette",
+                    "version": "1.10.0"
+                }
+            ],
+            "dependencies": [
+                {
+                    "ref": "fastapi",
+                    "dependsOn": ["starlette"]
+                },
+                {
+                    "ref": "starlette",
+                    "dependsOn": []
                 }
             ]
         }
@@ -432,3 +448,16 @@ def test_duplicate_sbom_digest(reports_dir):
     )
 
     assert_blocked(reports_dir, "SG-008")
+
+
+def test_missing_dependency_graph(reports_dir):
+    """Block releases without an SBOM dependency graph."""
+
+    create_reports(reports_dir)
+
+    report = read_report(reports_dir, "sbom.json")
+    del report["dependencies"]
+
+    write_report(reports_dir, "sbom.json", report)
+
+    assert_blocked(reports_dir, "SG-009")

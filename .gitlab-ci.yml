@@ -116,6 +116,12 @@ sbom-job:
   stage: security
   image: python:3.11-slim-bookworm
 
+  cache:
+    key: syft-tools-v1
+    paths:
+      - .tools/bin/
+    policy: pull-push
+
   script:
     - mkdir -p artifacts
     - bash security/sbom/generate_sbom.sh

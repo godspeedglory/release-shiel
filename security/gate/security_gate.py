@@ -170,7 +170,7 @@ def check_digests(reports, violations):
 
 
 def check_sbom(report, violations):
-    """Validate the CycloneDX SBOM structure."""
+    """Validate CycloneDX SBOM and its dependency graph."""
     if (
         not isinstance(report, dict)
         or report.get("bomFormat") != "CycloneDX"
@@ -182,6 +182,32 @@ def check_sbom(report, violations):
             "SG-007",
             "Invalid or empty CycloneDX SBOM"
         )
+        return
+
+    dependencies = report.get("dependencies")
+
+    if (
+        not isinstance(dependencies, list)
+        or not dependencies
+        or not all(
+            isinstance(item, dict)
+            and isinstance(item.get("ref"), str)
+            and isinstance(item.get("dependsOn", []), list)
+            for item in dependencies
+        )
+        or not any(
+            item.get("dependsOn")
+            for item in dependencies
+        )
+    ):
+        add_violation(
+            violations,
+            "SG-009",
+            "Missing or invalid SBOM dependency graph"
+        )
+        return
+
+    print("[OK] SBOM dependency graph detected")
 
 
 def check_trivy(report, config, violations):

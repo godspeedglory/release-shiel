@@ -7,7 +7,7 @@
 
 | Скрипт | Выход | Формат |
 |---|---|---|
-| `security/sbom/generate_sbom.sh` | `artifacts/sbom.json` | CycloneDX JSON |
+| `security/sbom/generate_sbom.sh` | `artifacts/sbom.json` | CycloneDX JSON с деревом зависимостей |
 | `security/scanning/scan_image.sh` | `artifacts/trivy-report.json` | стандартный JSON Trivy |
 | `security/policies/check_policy.sh` | `artifacts/opa-report.json` | `{"allow": bool, "violations": [...]}` |
 | `security/policies/policy.rego` | — | правила допуска |
@@ -15,6 +15,25 @@
 
 Все три скрипта возвращают `0`, если отчёт сформирован (даже при найденных
 нарушениях), и ненулевой код при технической ошибке — как и требовалось.
+
+## Дерево зависимостей в SBOM
+
+Кейс требует файл, «содержащий дерево зависимостей приложения». Поэтому SBOM
+строится **по собранному образу**, а не по исходникам: транзитивные пакеты
+(`starlette`, `pydantic`, `anyio`) существуют только в установленной среде, в
+`requirements.txt` их нет.
+
+- компоненты: пакеты ОС + библиотеки Python, включая транзитивные;
+- связи: массив CycloneDX `dependencies`, у каждого пакета список `dependsOn`;
+- пример из реального прогона: `fastapi 0.168.0 → starlette 1.10.0, pydantic 2.14.4,
+  anyio 4.16.0, uvicorn 0.56.0, …`, далее `starlette → anyio, typing-extensions`.
+
+Файловый каталогер Syft отключён (`--select-catalogers "-file"`): он добавлял
+тысячи записей о файлах образа, которые не являются пакетами.
+
+Если образ недоступен, скрипт откатывается на анализ исходников, печатает
+предупреждение и записывает в SBOM свойство `release-shield:has_dependency_graph=false` —
+молча подменять дерево плоским списком он не станет.
 
 ## Запуск
 
@@ -65,7 +84,7 @@ bash security/policies/check_policy.sh --test    # 11/11 PASS
 | `IMAGE_DIGEST` | автопределение | готовый sha256, если определить на месте нельзя |
 | `TRIVY_IGNORE_UNFIXED` | `1` | только исправимые уязвимости; `0` — все |
 | `SECURITY_INSECURE_REGISTRY` | авто | registry по HTTP (`--insecure`) |
-| `SBOM_SOURCE` | `project` | `project` — по репозиторию, `image` — по образу (нужен Docker) |
+| `SBOM_SOURCE` | `auto` | `auto` — по образу, если задан `DOCKER_IMAGE_PROD`, иначе по репозиторию; `image` / `project` — принудительно |
 | `TRIVY_CACHE_DIR` | `.tools/cache/trivy` | база уязвимостей (~2 ГБ), переиспользуется между запусками |
 | `RS_TOOLS_DIR` | `.tools` | куда ставить инструменты |
 
@@ -123,21 +142,22 @@ bash security/policies/check_policy.sh --test    # 11/11 PASS
 
 Тесты политик: `11/11 PASS`. Синтаксис скриптов проверен `bash -n`.
 
-## Важно для интеграции: порог `max_high: 0` сейчас недостижим
+## Как закрывались уязвимости (история)
 
-Текущий образ стабильно блокируется, и это не ошибка модулей. Разбор 21 HIGH:
+На пайплайне №3 образ блокировался из-за 21 HIGH. Разбор и лечение:
 
-| Источник | Кол-во | Как закрыть |
+| Источник | Кол-во | Как закрыто |
 |---|---|---|
 | Пакеты ОС (debian 12.15) | 16 | `apt-get update && apt-get upgrade -y` в Dockerfile |
-| `wheel`, `jaraco.context` из базового образа | 2 | удалить `pip`/`setuptools`/`wheel` из runtime-слоя |
-| `starlette 0.46.2` (приходит с `fastapi 0.115.11`) | 3 | обновить `fastapi`/`uvicorn` в `requirements.txt` |
+| `wheel`, `jaraco.context` из базового образа | 2 | удаление `pip`/`setuptools`/`wheel` из runtime-слоя |
+| `starlette 0.46.2` (приходит с `fastapi 0.115.11`) | 3 | обновление `fastapi`/`uvicorn` |
 
-Если применить все три правки, gate выдаёт `RELEASE ALLOWED` — проверено.
+После правок пайплайн №4 дал 0 находок и `RELEASE ALLOWED` — см.
+`security/verification-pipeline-3.md` и `security/verification-pipeline-4.md`.
 
-Альтернатива правкам: изменить политику — например, блокировать только CRITICAL,
-а HIGH учитывать отдельным порогом. Это решение участника №1 (владелец gate),
-модули поддержат любой вариант через `security/gate/config.json`.
+Альтернатива правкам — изменить политику (например, блокировать только CRITICAL,
+а HIGH учитывать отдельным порогом). Это решение владельца gate, модули поддержат
+любой вариант через `security/gate/config.json`.
 
 ## Особенности работы в CI
 
@@ -150,6 +170,12 @@ bash security/policies/check_policy.sh --test    # 11/11 PASS
   `dependencies: [trivy-job, sbom-job]`.
 - **Кэшируйте `.tools/cache/trivy`.** База уязвимостей (~2 ГБ) скачивается при
   первом запуске; без кэша каждое задание тратит на это время.
+- **Registry по HTTP.** `SECURITY_INSECURE_REGISTRY=true` включает `--insecure` у
+  Trivy и переменные `SYFT_REGISTRY_INSECURE_SKIP_TLS_VERIFY` +
+  `SYFT_REGISTRY_INSECURE_USE_HTTP` у Syft. Без второго флага Syft стучится по
+  HTTPS и получает «server gave HTTP response to HTTPS client» — проверено.
+- **Авторизация в registry** берётся из `CI_REGISTRY_USER`/`CI_REGISTRY_PASSWORD`
+  и передаётся Syft через `SYFT_REGISTRY_AUTH_*`.
 - **Дайджест** лежит в трёх местах и совпадает: `image_digest` в `opa-report.json`,
   `release-shield:image_digest` в `sbom.json`, `Metadata.RepoDigests` в отчёте
   Trivy. В `gate-decision.json` дайджеста нет — это файл gate.
@@ -161,7 +187,8 @@ bash security/policies/check_policy.sh --test    # 11/11 PASS
   закрывается только обновлением дистрибутива.
 - Проверяется образ, а не работающий контейнер: `--cap-drop`, `--read-only`,
   `no-new-privileges` из `deploy-job` политикой не проверяются (это runtime-настройки).
-- В режиме `SBOM_SOURCE=project` SBOM описывает прямые зависимости из
-  `requirements.txt`; транзитивные видны в отчёте Trivy.
+- В режиме `SBOM_SOURCE=project` (fallback) SBOM описывает только прямые
+  зависимости из `requirements.txt` и не содержит графа; скрипт предупреждает об
+  этом и пишет `release-shield:has_dependency_graph=false`.
 - База Trivy (~2 ГБ) скачивается при первом запуске. В CI её стоит кэшировать
   каталогом `.tools/cache/trivy`, иначе задание будет тратить время на загрузку.
