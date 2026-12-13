@@ -1,0 +1,30 @@
+{
+    "project": "RELEASE SHIELD",
+    "team": "SCHK",
+    "version": "1.0.0",
+    "release": {
+        "commit_sha": null,
+        "pipeline_id": null,
+        "image": "host.docker.internal:5001/release-shield:1.0-original"
+    },
+    "timestamp": "2026-12-13T13:53:50.480634+00:00",
+    "decision": "BLOCKED",
+    "deploy_allowed": false,
+    "summary": {
+        "critical_vulnerabilities": 0,
+        "high_vulnerabilities": 21,
+        "opa_violations": 1,
+        "blocking_reasons": 2
+    },
+    "violations": [
+        {
+            "code": "SG-004",
+            "message": "High vulnerabilities detected: 21"
+        },
+        {
+            "code": "SG-006",
+            "message": "OPA policy rejected the release"
+        }
+    ],
+    "exit_code": 1
+}

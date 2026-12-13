@@ -1,0 +1,23 @@
+{
+  "image": {
+    "ref": "host.docker.internal:5001/release-shield:1.0-original",
+    "tag": "1.0-original",
+    "digest": "sha256:c31ca716d6f41e841d87eef119010da6e17fdb6da44ea44782f496e1270c7ee9"
+  },
+  "dockerfile": {
+    "present": true,
+    "user": "10001:10001",
+    "base_image": "python:3.11-slim-bookworm",
+    "healthcheck": true
+  },
+  "trivy": {
+    "available": true,
+    "critical": 0,
+    "high": 21,
+    "total": 68
+  },
+  "sbom": {
+    "available": true,
+    "components": 8
+  }
+}

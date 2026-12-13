@@ -1,0 +1,100 @@
+stages:
+  - lint
+  - test
+  - build
+  - deploy
+
+variables:
+  DOCKER_IMAGE_TEST: ${CI_REGISTRY_IMAGE}:test
+  DOCKER_IMAGE_PROD: ${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}
+
+.before-script: &before-script
+  - export PYTHONPATH=$(pwd)
+  - pip install -r requirements.txt
+
+lint-job:
+  stage: lint
+  image: $DOCKER_IMAGE_TEST
+  before_script:
+    - *before-script
+  script:
+    - pylint src tests
+  tags:
+    - docker
+
+test-job:
+  stage: test
+  image: $DOCKER_IMAGE_TEST
+  before_script:
+    - *before-script
+  script:
+    - pytest --cov=src tests
+  tags:
+    - docker
+
+build-job:
+  stage: build
+  image:
+    name: gcr.io/kaniko-project/executor:debug
+    entrypoint: [""]
+  script:
+    - echo "{\"auths\":{\"$CI_REGISTRY\":{\"username\":\"$CI_REGISTRY_USER\",\"password\":\"$CI_REGISTRY_PASSWORD\"}}}" > /kaniko/.docker/config.json
+    - /kaniko/executor
+      --context "${CI_PROJECT_DIR}"
+      --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
+      --destination "${DOCKER_IMAGE_PROD}"
+  tags:
+    - docker
+
+
+#### DIND ####
+# build-job:
+#   stage: build
+#   image: docker:24.0
+#   services:
+#     - name: docker:24.0-dind
+#       alias: docker
+#       command: ["dockerd", "--host=tcp://0.0.0.0:2375", "--tls=false"]
+#   variables:
+#     DOCKER_DRIVER: overlay2
+#     DOCKER_HOST: "tcp://docker:2375"
+#   before_script:
+#     - sleep 10
+#     - docker version
+#     - docker login -u gitlab-ci-token -p "$CI_JOB_TOKEN" "$CI_REGISTRY"
+#   script:
+#     - docker build -t "$DOCKER_IMAGE_PROD" .
+#     - docker push "$DOCKER_IMAGE_PROD"
+#   tags:
+#     - docker
+### DIND ###
+
+
+deploy-job:
+  stage: deploy
+  image: python:3.11-slim-bookworm
+  variables:
+    DEPLOY_HOST: $SSH_USER@$SSH_HOST
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends openssh-client
+    - mkdir -p ~/.ssh
+    - echo "$SSH_PRIVATE_KEY" > ~/.ssh/key
+    - chmod 600 ~/.ssh/key
+    - echo -e "Host *\n\tStrictHostKeyChecking no\n" > ~/.ssh/config
+  script:
+    - echo "Deploying to $DEPLOY_HOST"
+    - echo "Deploying image $DOCKER_IMAGE_PROD"
+    - |
+      ssh -i ~/.ssh/key $DEPLOY_HOST "
+        sudo apt update
+        sudo apt install docker.io -y
+        sudo docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+        sudo docker stop ci-practice || true
+        sudo docker rm ci-practice || true
+        sudo docker pull $DOCKER_IMAGE_PROD
+        sudo docker run -itd -p 8000:8000 --name ci-practice $DOCKER_IMAGE_PROD
+      "
+    - echo "Deployment complete"
+  tags:
+    - docker

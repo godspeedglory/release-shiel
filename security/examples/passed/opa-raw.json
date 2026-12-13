@@ -1,0 +1,66 @@
+{
+  "result": [
+    {
+      "expressions": [
+        {
+          "value": {
+            "allow": true,
+            "base_image": "python:3.11-slim-bookworm",
+            "critical": 0,
+            "dockerfile": {
+              "base_image": "python:3.11-slim-bookworm",
+              "healthcheck": true,
+              "present": true,
+              "user": "10001:10001"
+            },
+            "eol_bases": [
+              "debian:8",
+              "debian:9",
+              "debian:10",
+              "ubuntu:16.04",
+              "ubuntu:18.04",
+              "centos:7",
+              "centos:8",
+              "python:3.6",
+              "python:3.7",
+              "python:3.8"
+            ],
+            "has_healthcheck": true,
+            "high": 0,
+            "image": {
+              "digest": "sha256:a9988d40e2721ffd84752aa7ba8926645935c5743293265aa45c2ba5bbf3d963",
+              "ref": "host.docker.internal:5001/release-shield:1.0",
+              "tag": "1.0"
+            },
+            "image_tag": "1.0",
+            "image_user": "10001:10001",
+            "sbom": {
+              "available": true,
+              "components": 8
+            },
+            "sbom_available": true,
+            "sbom_components": 8,
+            "summary": {
+              "violations": 0,
+              "warnings": 0
+            },
+            "trivy": {
+              "available": true,
+              "critical": 0,
+              "high": 0,
+              "total": 0
+            },
+            "trivy_available": true,
+            "violations": [],
+            "warnings": []
+          },
+          "text": "data.release_shield",
+          "location": {
+            "row": 1,
+            "col": 1
+          }
+        }
+      ]
+    }
+  ]
+}

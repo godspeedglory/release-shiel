@@ -1,0 +1,274 @@
+# RELEASE SHIELD
+# Team: SCHK
+# Secure CI/CD Pipeline
+
+stages:
+  - lint
+  - test
+  - build
+  - security
+  - security-gate
+  - deploy
+
+variables:
+  DOCKER_IMAGE_PROD: "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
+  PYTHONDONTWRITEBYTECODE: "1"
+  PYTHONUNBUFFERED: "1"
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+
+default:
+  tags:
+    - docker
+
+# ==========================================
+# STAGE 1: CODE QUALITY
+# ==========================================
+
+lint-job:
+  stage: lint
+  image: python:3.11-slim-bookworm
+
+  before_script:
+    - python -m pip install -r requirements-dev.txt
+
+  script:
+    - python -m pylint src tests security --fail-under=9.0
+
+  allow_failure: false
+
+# ==========================================
+# STAGE 2: AUTOMATED TESTING
+# ==========================================
+
+test-job:
+  stage: test
+  image: python:3.11-slim-bookworm
+
+  before_script:
+    - python -m pip install -r requirements-dev.txt
+
+  script:
+    - mkdir -p artifacts
+    - python -m pytest --cov=src --cov=security.gate --cov-fail-under=80 --cov-report=term-missing --cov-report=xml:artifacts/coverage.xml --junitxml=artifacts/pytest.xml tests
+
+  artifacts:
+    when: always
+    paths:
+      - artifacts/
+    reports:
+      junit: artifacts/pytest.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: artifacts/coverage.xml
+    expire_in: 30 days
+
+  allow_failure: false
+
+# ==========================================
+# STAGE 3: CONTAINER BUILD
+# ==========================================
+
+build-job:
+  stage: build
+
+  image:
+    name: gcr.io/kaniko-project/executor:debug
+    entrypoint: [""]
+
+  script:
+    - mkdir -p /kaniko/.docker
+
+    - |
+      echo "{\"auths\":{\"$CI_REGISTRY\":{\"username\":\"$CI_REGISTRY_USER\",\"password\":\"$CI_REGISTRY_PASSWORD\"}}}" > /kaniko/.docker/config.json
+
+    - |
+      /kaniko/executor \
+        --context "${CI_PROJECT_DIR}" \
+        --dockerfile "${CI_PROJECT_DIR}/Dockerfile" \
+        --destination "${DOCKER_IMAGE_PROD}" \
+        --insecure-registry localhost:5050
+
+  allow_failure: false
+
+# ==========================================
+# STAGE 4: SECURITY
+# ==========================================
+
+sbom-job:
+  stage: security
+  image: python:3.11-slim-bookworm
+
+  script:
+    - mkdir -p artifacts
+    - bash security/sbom/generate_sbom.sh
+    - test -s artifacts/sbom.json
+
+  artifacts:
+    when: always
+    paths:
+      - artifacts/sbom.json
+    expire_in: 30 days
+
+  allow_failure: false
+
+
+trivy-job:
+  stage: security
+  image: python:3.11-slim-bookworm
+
+  script:
+    - mkdir -p artifacts
+    - bash security/scanning/scan_image.sh
+    - test -s artifacts/trivy-report.json
+
+  artifacts:
+    when: always
+    paths:
+      - artifacts/trivy-report.json
+    expire_in: 30 days
+
+  allow_failure: false
+
+
+opa-job:
+  stage: security
+  image: python:3.11-slim-bookworm
+
+  script:
+    - mkdir -p artifacts
+    - bash security/policies/check_policy.sh
+    - test -s artifacts/opa-report.json
+
+  artifacts:
+    when: always
+    paths:
+      - artifacts/opa-report.json
+    expire_in: 30 days
+
+  allow_failure: false
+
+# ==========================================
+# STAGE 5: SECURITY GATE
+# ==========================================
+
+# ==========================================
+# STAGE 5: SECURITY GATE
+# ==========================================
+
+security-gate-job:
+  stage: security-gate
+  image: python:3.11-slim-bookworm
+
+  dependencies:
+    - sbom-job
+    - trivy-job
+    - opa-job
+
+  script:
+    - mkdir -p artifacts
+    - python security/gate/security_gate.py
+
+  artifacts:
+    when: always
+    paths:
+      - artifacts/gate-decision.json
+    expire_in: 30 days
+
+  allow_failure: false
+
+# ==========================================
+# STAGE 6: DEPLOYMENT
+# ==========================================
+
+deploy-job:
+  stage: deploy
+  image: python:3.11-slim-bookworm
+
+  needs:
+    - job: security-gate-job
+      artifacts: true
+
+  environment:
+    name: production
+
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends openssh-client
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - cp "$SSH_PRIVATE_KEY" ~/.ssh/key
+    - chmod 600 ~/.ssh/key
+    - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+
+  script:
+    - |
+      python -c "
+      import json
+      import os
+      from pathlib import Path
+
+      report = json.loads(
+          Path('artifacts/gate-decision.json').read_text()
+      )
+
+      if report.get('deploy_allowed') is not True:
+          raise SystemExit('RELEASE BLOCKED')
+
+      if report.get('decision') != 'ALLOWED':
+          raise SystemExit('INVALID RELEASE DECISION')
+
+      release = report.get('release', {})
+
+      expected = {
+          'commit_sha': os.environ['CI_COMMIT_SHA'],
+          'pipeline_id': os.environ['CI_PIPELINE_ID'],
+          'image': os.environ['DOCKER_IMAGE_PROD']
+      }
+
+      for key, value in expected.items():
+          if not value or release.get(key) != value:
+              raise SystemExit(f'RELEASE IDENTITY MISMATCH: {key}')
+
+      print('SECURITY GATE: RELEASE ALLOWED')
+      print('RELEASE IDENTITY: VERIFIED')
+      "
+
+    - |
+      printf '%s' "$CI_REGISTRY_PASSWORD" | \
+      ssh -o StrictHostKeyChecking=yes \
+        -i ~/.ssh/key "$SSH_USER@$SSH_HOST" \
+        "sudo docker login \
+        --username '$CI_REGISTRY_USER' \
+        --password-stdin '$CI_REGISTRY'"
+
+    - |
+      ssh -o StrictHostKeyChecking=yes \
+        -i ~/.ssh/key "$SSH_USER@$SSH_HOST" "
+        set -e
+
+        sudo docker pull '$DOCKER_IMAGE_PROD'
+
+        sudo docker stop release-shield-app || true
+        sudo docker rm release-shield-app || true
+
+        sudo docker run -d \
+          --name release-shield-app \
+          --restart unless-stopped \
+          --user 10001:10001 \
+          --cap-drop=ALL \
+          --security-opt=no-new-privileges:true \
+          --read-only \
+          --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+          -p 8000:8000 \
+          '$DOCKER_IMAGE_PROD'
+      "
+
+    - echo "RELEASE SHIELD - Deployment complete"
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $DEPLOY_ENABLED == "true"'
+      when: on_success
+    - when: never
+
+  allow_failure: false
