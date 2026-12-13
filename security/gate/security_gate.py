@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -9,6 +10,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = Path(__file__).with_name("config.json")
+
+DIGEST_PATTERN = re.compile(r"sha256:[a-f0-9]{64}")
 
 
 def load_json(path):
@@ -23,6 +26,147 @@ def add_violation(violations, code, message):
         "code": code,
         "message": message
     })
+
+
+def is_valid_digest(value):
+    """Validate SHA-256 image digest."""
+    return (
+        isinstance(value, str)
+        and DIGEST_PATTERN.fullmatch(value) is not None
+    )
+
+
+def extract_sbom_digest(report):
+    """Extract image digest from CycloneDX metadata."""
+    if not isinstance(report, dict):
+        return None
+
+    metadata = report.get("metadata")
+
+    if not isinstance(metadata, dict):
+        return None
+
+    properties = metadata.get("properties")
+
+    if not isinstance(properties, list):
+        return None
+
+    values = [
+        item.get("value")
+        for item in properties
+        if isinstance(item, dict)
+        and item.get("name") == "release-shield:image_digest"
+    ]
+
+    if len(values) != 1:
+        return None
+
+    return values[0]
+
+
+def extract_trivy_digest(report):
+    """Extract manifest digest from Trivy repository digests."""
+    if not isinstance(report, dict):
+        return None
+
+    metadata = report.get("Metadata")
+
+    if not isinstance(metadata, dict):
+        return None
+
+    repo_digests = metadata.get("RepoDigests")
+
+    if not isinstance(repo_digests, list):
+        return None
+
+    digests = set()
+
+    for item in repo_digests:
+        if not isinstance(item, str):
+            return None
+
+        if "@" not in item:
+            return None
+
+        digest = item.rsplit("@", 1)[-1]
+
+        if not is_valid_digest(digest):
+            return None
+
+        digests.add(digest)
+
+    if len(digests) != 1:
+        return None
+
+    return next(iter(digests))
+
+
+def extract_opa_digest(report):
+    """Extract image digest from normalized OPA report."""
+    if not isinstance(report, dict):
+        return None
+
+    return report.get("image_digest")
+
+
+def check_digests(reports, violations):
+    """Verify that all reports refer to the built image."""
+    extractors = {
+        "sbom": extract_sbom_digest,
+        "trivy": extract_trivy_digest,
+        "opa": extract_opa_digest
+    }
+
+    digests = {}
+
+    for name, extractor in extractors.items():
+        digest = extractor(reports.get(name))
+
+        if not is_valid_digest(digest):
+            add_violation(
+                violations,
+                "SG-008",
+                f"Missing or invalid image digest: {name.upper()}"
+            )
+            continue
+
+        digests[name] = digest
+
+    if len(digests) != len(extractors):
+        return None
+
+    if len(set(digests.values())) != 1:
+        add_violation(
+            violations,
+            "SG-008",
+            "Image digest mismatch between security reports"
+        )
+        return None
+
+    verified_digest = digests["sbom"]
+
+    expected_digest = os.getenv("IMAGE_DIGEST")
+
+    if not is_valid_digest(expected_digest):
+        add_violation(
+            violations,
+            "SG-008",
+            "Missing or invalid digest from build stage"
+        )
+        return None
+
+    if verified_digest != expected_digest:
+        add_violation(
+            violations,
+            "SG-008",
+            "Report digest does not match the built image"
+        )
+        return None
+
+    print("[OK] Image digests verified")
+    print(f"[OK] Image digest: {verified_digest}")
+
+    return verified_digest
 
 
 def check_sbom(report, violations):
@@ -60,7 +204,8 @@ def check_trivy(report, config, violations):
     for result in report["Results"]:
         if not isinstance(result, dict):
             add_violation(
-                violations, "SG-007",
+                violations,
+                "SG-007",
                 "Invalid Trivy result"
             )
             continue
@@ -72,7 +217,8 @@ def check_trivy(report, config, violations):
 
         if not isinstance(vulnerabilities, list):
             add_violation(
-                violations, "SG-007",
+                violations,
+                "SG-007",
                 "Invalid vulnerability list"
             )
             continue
@@ -86,7 +232,8 @@ def check_trivy(report, config, violations):
                 }
             ):
                 add_violation(
-                    violations, "SG-007",
+                    violations,
+                    "SG-007",
                     "Invalid vulnerability record"
                 )
                 continue
@@ -205,6 +352,8 @@ def main():
             reports["opa"], config, violations
         )
 
+    verified_digest = check_digests(reports, violations)
+
     allowed = not violations
 
     decision = {
@@ -214,7 +363,8 @@ def main():
         "release": {
             "commit_sha": os.getenv("CI_COMMIT_SHA"),
             "pipeline_id": os.getenv("CI_PIPELINE_ID"),
-            "image": os.getenv("DOCKER_IMAGE_PROD")
+            "image": os.getenv("DOCKER_IMAGE_PROD"),
+            "digest": verified_digest
         },
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "decision": "ALLOWED" if allowed else "BLOCKED",

@@ -78,6 +78,7 @@ build-job:
 
   script:
     - mkdir -p /kaniko/.docker
+    - mkdir -p artifacts
 
     - |
       echo "{\"auths\":{\"$CI_REGISTRY\":{\"username\":\"$CI_REGISTRY_USER\",\"password\":\"$CI_REGISTRY_PASSWORD\"}}}" > /kaniko/.docker/config.json
@@ -87,7 +88,23 @@ build-job:
         --context "${CI_PROJECT_DIR}" \
         --dockerfile "${CI_PROJECT_DIR}/Dockerfile" \
         --destination "${DOCKER_IMAGE_PROD}" \
+        --digest-file "${CI_PROJECT_DIR}/artifacts/image-digest.txt" \
         --insecure-registry localhost:5050
+
+    - test -s artifacts/image-digest.txt
+
+    - |
+      printf 'IMAGE_DIGEST=%s\n' "$(cat artifacts/image-digest.txt)" > artifacts/build.env
+
+    - cat artifacts/build.env
+
+  artifacts:
+    paths:
+      - artifacts/image-digest.txt
+      - artifacts/build.env
+    reports:
+      dotenv: artifacts/build.env
+    expire_in: 30 days
 
   allow_failure: false
 
@@ -138,6 +155,13 @@ trivy-job:
 
 opa-job:
   stage: security
+  needs:
+    - job: build-job
+      artifacts: true
+    - job: sbom-job
+      artifacts: true
+    - job: trivy-job
+      artifacts: true
   image: python:3.11-slim-bookworm
 
   script:
@@ -166,6 +190,7 @@ security-gate-job:
   image: python:3.11-slim-bookworm
 
   dependencies:
+    - build-job
     - sbom-job
     - trivy-job
     - opa-job
