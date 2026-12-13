@@ -15,6 +15,7 @@ variables:
   PYTHONDONTWRITEBYTECODE: "1"
   PYTHONUNBUFFERED: "1"
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  SECURITY_INSECURE_REGISTRY: "true"
 
 default:
   tags:
@@ -115,6 +116,11 @@ sbom-job:
 trivy-job:
   stage: security
   image: python:3.11-slim-bookworm
+  cache:
+    key: trivy-db
+    paths:
+      - .tools/cache/trivy/
+    policy: pull-push
 
   script:
     - mkdir -p artifacts

@@ -1,0 +1,14 @@
+{
+  "allow": false,
+  "violations": [
+    {
+      "code": "OPA-004",
+      "message": "Обнаружено HIGH-уязвимостей: 21",
+      "remediation": "Обновить затронутые пакеты или зафиксировать обоснованное исключение.",
+      "severity": "high",
+      "title": "Уязвимости высокой критичности в образе"
+    }
+  ],
+  "warnings": [],
+  "image_digest": "sha256:c31ca716d6f41e841d87eef119010da6e17fdb6da44ea44782f496e1270c7ee9"
+}

@@ -1,0 +1,74 @@
+{
+  "result": [
+    {
+      "expressions": [
+        {
+          "value": {
+            "allow": false,
+            "base_image": "python:3.11-slim-bookworm",
+            "critical": 0,
+            "dockerfile": {
+              "base_image": "python:3.11-slim-bookworm",
+              "healthcheck": true,
+              "present": true,
+              "user": "10001:10001"
+            },
+            "eol_bases": [
+              "debian:8",
+              "debian:9",
+              "debian:10",
+              "ubuntu:16.04",
+              "ubuntu:18.04",
+              "centos:7",
+              "centos:8",
+              "python:3.6",
+              "python:3.7",
+              "python:3.8"
+            ],
+            "has_healthcheck": true,
+            "high": 21,
+            "image": {
+              "digest": "sha256:c31ca716d6f41e841d87eef119010da6e17fdb6da44ea44782f496e1270c7ee9",
+              "ref": "host.docker.internal:5001/release-shield:1.0-original",
+              "tag": "1.0-original"
+            },
+            "image_tag": "1.0-original",
+            "image_user": "10001:10001",
+            "sbom": {
+              "available": true,
+              "components": 8
+            },
+            "sbom_available": true,
+            "sbom_components": 8,
+            "summary": {
+              "violations": 1,
+              "warnings": 0
+            },
+            "trivy": {
+              "available": true,
+              "critical": 0,
+              "high": 21,
+              "total": 68
+            },
+            "trivy_available": true,
+            "violations": [
+              {
+                "code": "OPA-004",
+                "message": "Обнаружено HIGH-уязвимостей: 21",
+                "remediation": "Обновить затронутые пакеты или зафиксировать обоснованное исключение.",
+                "severity": "high",
+                "title": "Уязвимости высокой критичности в образе"
+              }
+            ],
+            "warnings": []
+          },
+          "text": "data.release_shield",
+          "location": {
+            "row": 1,
+            "col": 1
+          }
+        }
+      ]
+    }
+  ]
+}
