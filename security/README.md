@@ -139,6 +139,21 @@ bash security/policies/check_policy.sh --test    # 11/11 PASS
 а HIGH учитывать отдельным порогом. Это решение участника №1 (владелец gate),
 модули поддержат любой вариант через `security/gate/config.json`.
 
+## Особенности работы в CI
+
+Проверено на реальном пайплайне №3 (см. `security/verification-pipeline-3.md`).
+
+- **Три задания идут параллельно и не видят отчётов друг друга.** `opa-job` не
+  получает `trivy-report.json`, поэтому правила OPA-003/OPA-004 (уязвимости) в CI
+  молчат, а блокировку по уязвимостям делает gate кодом SG-004. Вердикт верный.
+  Если нужно, чтобы политика тоже видела уязвимости, добавьте в `opa-job`:
+  `dependencies: [trivy-job, sbom-job]`.
+- **Кэшируйте `.tools/cache/trivy`.** База уязвимостей (~2 ГБ) скачивается при
+  первом запуске; без кэша каждое задание тратит на это время.
+- **Дайджест** лежит в трёх местах и совпадает: `image_digest` в `opa-report.json`,
+  `release-shield:image_digest` в `sbom.json`, `Metadata.RepoDigests` в отчёте
+  Trivy. В `gate-decision.json` дайджеста нет — это файл gate.
+
 ## Ограничения
 
 - `trivy` по умолчанию считает только исправимые уязвимости (`TRIVY_IGNORE_UNFIXED=1`).
