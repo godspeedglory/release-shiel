@@ -1,0 +1,19 @@
+{
+    "project": "RELEASE SHIELD",
+    "team": "SCHK",
+    "version": "1.0.0",
+    "fail_closed": true,
+    "required_reports": {
+        "sbom": "artifacts/sbom.json",
+        "trivy": "artifacts/trivy-report.json",
+        "opa": "artifacts/opa-report.json"
+    },
+    "vulnerability_policy": {
+        "max_critical": 0,
+        "max_high": 0
+    },
+    "opa_policy": {
+        "max_violations": 0
+    },
+    "output": "artifacts/gate-decision.json"
+}
