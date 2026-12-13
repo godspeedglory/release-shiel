@@ -1,0 +1,22 @@
+{
+    "project": "RELEASE SHIELD",
+    "team": "SCHK",
+    "version": "1.0.0",
+    "release": {
+        "commit_sha": "d42ddbbab351dee270a6248f920f5e169f713e41",
+        "pipeline_id": "6",
+        "image": "localhost:5050/schk/release-shield:d42ddbbab351dee270a6248f920f5e169f713e41",
+        "digest": "sha256:659dfb92d3f6bad59ce6cf70cba5296741577e9053448d1fea73b9d09b44716d"
+    },
+    "timestamp": "2026-12-13T16:55:16.305975+00:00",
+    "decision": "ALLOWED",
+    "deploy_allowed": true,
+    "summary": {
+        "critical_vulnerabilities": 0,
+        "high_vulnerabilities": 0,
+        "opa_violations": 0,
+        "blocking_reasons": 0
+    },
+    "violations": [],
+    "exit_code": 0
+}
