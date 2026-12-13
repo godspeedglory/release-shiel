@@ -1,93 +1,90 @@
-# Arais Test
+# RELEASE SHIELD · SCHK
 
+RELEASE SHIELD проверяет Docker-образ FastAPI перед выпуском и передаёт на сервер ссылку на проверенную сборку. Это решает две задачи. Критичные находки останавливают выкладку, а сверка SHA-256 помогает обнаружить подмену образа между сборкой, проверками и деплоем.
 
+**Начните с [локального запуска](docs/run.md), [настройки GitLab CI/CD](docs/infrastructure.md) или [результатов запусков](docs/pipelines.md).** Для просмотра доказательств GitLab не нужен.
 
-## Getting started
+## Архитектура
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+![Путь релиза от GitLab CE до FastAPI и отдельный путь отчётов в Dashboard](docs/architecture/architecture.svg)
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+[PNG 3840 × 2160](docs/architecture/architecture.png) · [редактируемый SVG](docs/architecture/architecture.svg) · [исходник на Python](docs/architecture/architecture.py)
 
-## Add your files
+GitHub служит общим репозиторием команды. Конвейер работает в локальном GitLab CE. Изменения в GitHub автоматически в этот GitLab не передаются. Схема отражает реализацию запуска № 7. Чтобы обновить SVG, выполните `python docs/architecture/architecture.py`. Для PNG экспортируйте весь лист шириной 3840 пикселей с установленным Arial.
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+1. **Качество кода.** GitLab Runner с тегом docker выполняет Pylint (порог 9,0) и pytest (покрытие от 80 %).
+2. **Сборка.** Kaniko собирает Dockerfile и публикует образ в Container Registry с тегом коммита. Дайджест передаётся через image-digest.txt и dotenv.
+3. **Анализ.** Syft формирует CycloneDX SBOM с графом зависимостей. Trivy сканирует образ. OPA оценивает политики Rego с учётом Dockerfile и отчётов.
+4. **Security Gate.** [Проверяющий модуль](security/gate/security_gate.py) проверяет обязательные отчёты, структуру SBOM и совпадение SHA-256 сборки, SBOM, Trivy и OPA. [Политика](security/gate/config.json) допускает ноль CRITICAL, HIGH и нарушений OPA. Ошибки проверки блокируют выпуск. Итог записывается в artifacts/gate-decision.json.
+5. **Деплой.** На основной ветке при DEPLOY_ENABLED=true задание проверяет ALLOWED, deploy_allowed, коммит, номер конвейера, имя образа и формат дайджеста. Через SSH с проверкой ключа сервера вызывается [серверный скрипт](deploy/release-shield-deploy.sh). Он загружает образ по ссылке вида `localhost:5050/schk/release-shield@sha256:…` и заменяет контейнер.
+6. **Демонстрация.** Security Dashboard на React и Vite читает сохранённые файлы public/reports. Пользователь открывает паспорт релиза и сохраняет PDF через печать браузера.
 
+## Быстрый запуск
+
+В Bash из корня проекта с Python 3.11 выполните
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python -m pytest -q tests
+python -m uvicorn src.app:app --host 127.0.0.1 --port 8000
 ```
-cd existing_repo
-git remote add origin https://otusteam.gitlab.yandexcloud.net/devops/devops-2024-03/arais_test.git
-git branch -M main
-git push -uf origin main
+
+Запрос `curl --fail http://127.0.0.1:8000/` из другого терминала должен вернуть `{"status":"ok"}`. Если работает стенд, выберите другой свободный порт.
+
+### Dashboard и демонстрация
+
+Исходники [участника № 3](https://github.com/godspeedglory/release-shiel/tree/0900e3a92f8fb39c2956ab78b0bd7e464f6da9c0/frontend) находятся в отдельной ветке. Если frontend уже есть в вашей копии, пропустите первые три команды и перейдите к `cd frontend`. Понадобится Node.js 22.
+
+```bash
+git clone --branch feature/security-dashboard --single-branch https://github.com/godspeedglory/release-shiel.git ../shield-dashboard
+cd ../shield-dashboard
+git switch --detach 0900e3a92f8fb39c2956ab78b0bd7e464f6da9c0
+cd frontend
+npm ci
+npm test
+npm run dev
 ```
 
-## Integrate with your tools
+Откройте адрес Vite, обычно http://127.0.0.1:5173/. В BLOCKED покажите причину SG-004 и фильтр HIGH. В ALLOWED откройте «Целостность» и «Паспорт релиза». Отчёты панели относятся к № 3 и № 6, но PNG внутри ALLOWED показывают № 4. Сверяйте release.pipeline_id. Для сравнения без панели откройте [BLOCKED № 3](demo/BLOCKED-pipeline-3/gate-decision.json) и [ALLOWED № 4](demo/ALLOWED-pipeline-4/gate-decision.json).
 
-- [ ] [Set up project integrations](https://otusteam.gitlab.yandexcloud.net/devops/devops-2024-03/arais_test/-/settings/integrations)
+## Как воспроизвести CI/CD
 
-## Collaborate with your team
+На отдельном стенде разверните GitLab CE на порту 8929 и Registry на 5050, импортируйте проект schk/release-shield с основной веткой main. Зарегистрируйте Docker Runner с тегом docker. Из заданий должен быть доступен localhost:5050 стенда. Настройте SSH_HOST, SSH_USER и две файловые переменные SSH_PRIVATE_KEY и SSH_KNOWN_HOSTS. Установите скрипт в /usr/local/sbin/release-shield-deploy. Оставьте DEPLOY_ENABLED=false до проверки сервера. Для полного цикла задайте true и запустите Pipeline на основной ветке. [Пошаговая инструкция](docs/infrastructure.md) содержит порядок настройки и команды проверки.
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+## Подтверждённые результаты
 
-## Test and Deploy
+| Pipeline | Время | Что подтверждено |
+|---|---|---|
+| [№ 3](demo/BLOCKED-pipeline-3/pipeline-stages.png) | 4 мин 39 сек | BLOCKED, 21 HIGH, отказ Gate |
+| [№ 4](demo/ALLOWED-pipeline-4/pipeline-stages.png) | 5 мин 19 сек | ALLOWED после исправлений |
+| [№ 6](docs/pipelines.md) | 5 мин 44 сек по данным участника № 1 | ALLOWED_V2, 21 успешный тест, покрытие строк 93,01 %, согласованные дайджесты |
+| [№ 7](docs/evidence/pipeline-7-passed.png) | 6 мин 13 сек | PASSED, выполнен автоматический deploy-job после повторной попытки в конвейере |
 
-Use the built-in continuous integration in GitLab.
+В № 6 SBOM содержит 122 компонента, граф содержит 104 записи и 271 связь. Ранее полученная оценка Pylint составляет 9,88/10. Номер запуска этой проверки не установлен.
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+[Проверка контейнера № 7](docs/evidence/deployment-verification.png) показывает образ по дайджесту, статус healthy и ответ FastAPI `{"status":"ok"}`. Зафиксированы `User=10001:10001`, `ReadOnly=true`, `Privileged=false`, `CapDrop=[ALL]`, `SecurityOpt=[no-new-privileges:true]`.
 
-***
+## Структура репозитория
 
-# Editing this README
+| Путь | Содержимое |
+|---|---|
+| src/, tests/ | FastAPI и серверные тесты |
+| requirements.txt, requirements-dev.txt | Зависимости приложения и разработки |
+| Dockerfile, Dockerfile.test, Makefile, entrypoint.sh | Сборка и вспомогательные команды |
+| .gitlab-ci.yml | Действующая конфигурация шести стадий |
+| security/ | Генерация SBOM, сканер, политики, Gate и тестовые примеры |
+| deploy/ | Устанавливаемый на сервер скрипт |
+| demo/ | Сохранённые результаты № 3 и № 4 |
+| docs/ | Архитектура, инструкции, доказательства и материалы QA |
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+## Нормативная документация и границы прототипа
 
-## Suggestions for a good README
+Опубликованные материалы команды доступны в зафиксированной редакции [обзора требований](https://github.com/godspeedglory/release-shiel/blob/93ea7cc90b6afc39f91b39d07bf4cffa288a6267/docs/compliance.md), [матрицы соответствия](https://github.com/godspeedglory/release-shiel/blob/93ea7cc90b6afc39f91b39d07bf4cffa288a6267/docs/compliance-matrix.md) и [модели угроз](https://github.com/godspeedglory/release-shiel/blob/93ea7cc90b6afc39f91b39d07bf4cffa288a6267/docs/threat-model.md). Они описывают инженерные меры прототипа и не подтверждают сертификацию.
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+- Локальный Registry использует HTTP. Адрес репозитория жёстко задан в скрипте.
+- Trivy по умолчанию исключает уязвимости без исправления. Ноль находок не гарантирует отсутствия уязвимостей.
+- SHA-256 подтверждает согласованность ссылок на образ. Криптографическая подпись издателя отдельно не проверяется.
+- Скрипт не ждёт healthy и не выполняет автоматический откат. После деплоя проверьте контейнер и HTTP-ответ.
+- Отчёты Dashboard обновляются вручную. Полного набора JSON № 7 и снимка времени № 6 в проверенных материалах нет.
