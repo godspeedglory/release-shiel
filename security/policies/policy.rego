@@ -152,3 +152,15 @@ summary := {
 	"violations": count(violations),
 	"warnings": count(warnings),
 }
+
+# ---------- дополнительные проверки ----------
+
+violations contains v if {
+    not base_image in {"python:3.11-slim-bookworm"}
+    v := {"code": "OPA-010", "severity": "high", "title": "Базовый образ вне списка разрешённых", "message": "Базовый образ вне списка разрешённых", "remediation": "Использовать согласованный базовый образ."}
+}
+
+violations contains v if {
+    not regex.match("^sha256:[a-f0-9]{64}$", object.get(image, "digest", ""))
+    v := {"code": "OPA-011", "severity": "high", "title": "Некорректный digest", "message": "Некорректный digest", "remediation": "Передать SHA-256 digest образа."}
+}

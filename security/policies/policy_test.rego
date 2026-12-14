@@ -9,7 +9,7 @@ package release_shield_test
 import rego.v1
 
 good_input := {
-	"image": {"ref": "registry.local/app:1.0.0", "tag": "1.0.0", "digest": "sha256:abc"},
+	"image": {"ref": "registry.local/app:1.0.0", "tag": "1.0.0", "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
 	"dockerfile": {
 		"present": true,
 		"user": "10001:10001",
@@ -78,10 +78,10 @@ test_missing_trivy_report_does_not_block if {
 	result.allow == true
 }
 
-test_eol_base_is_warning_only if {
+test_eol_base_warns_and_allowlist_blocks if {
 	input_eol := object.union(good_input, {"dockerfile": object.union(good_input.dockerfile, {"base_image": "debian:10"})})
 	result := data.release_shield with input as input_eol
-	result.allow == true
+	result.allow == false
 	some warning in result.warnings
 	warning.code == "OPA-005"
 }
@@ -100,4 +100,21 @@ test_empty_sbom_is_warning_only if {
 	result.allow == true
 	some warning in result.warnings
 	warning.code == "OPA-007"
+}
+
+
+test_unapproved_base_blocks if {
+    candidate := object.union(good_input, {"dockerfile": object.union(good_input.dockerfile, {"base_image": "unknown/app:1"})})
+    result := data.release_shield with input as candidate
+    not result.allow
+    some v in result.violations
+    v.code == "OPA-010"
+}
+
+test_invalid_digest_blocks if {
+    candidate := object.union(good_input, {"image": object.union(good_input.image, {"digest": "sha256:abc"})})
+    result := data.release_shield with input as candidate
+    not result.allow
+    some v in result.violations
+    v.code == "OPA-011"
 }
