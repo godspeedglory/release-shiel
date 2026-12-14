@@ -14,10 +14,29 @@ CONFIG_PATH = Path(__file__).with_name("config.json")
 DIGEST_PATTERN = re.compile(r"sha256:[a-f0-9]{64}")
 
 
+def reject_duplicate_keys(pairs):
+    """Reject duplicate keys in security reports."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def reject_invalid_constant(value):
+    """Reject non-standard JSON constants."""
+    raise ValueError(f"Invalid JSON constant: {value}")
+
+
 def load_json(path):
-    """Load a JSON report."""
+    """Load and strictly validate a JSON report."""
     with path.open("r", encoding="utf-8") as file:
-        return json.load(file)
+        return json.load(
+            file,
+            object_pairs_hook=reject_duplicate_keys,
+            parse_constant=reject_invalid_constant,
+        )
 
 
 def add_violation(violations, code, message):
@@ -252,6 +271,7 @@ def check_trivy(report, config, violations):
         for vulnerability in vulnerabilities:
             if (
                 not isinstance(vulnerability, dict)
+                or not isinstance(vulnerability.get("Severity"), str)
                 or vulnerability.get("Severity") not in {
                     "UNKNOWN", "LOW", "MEDIUM",
                     "HIGH", "CRITICAL"
