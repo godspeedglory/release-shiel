@@ -118,3 +118,59 @@ test_invalid_digest_blocks if {
     some v in result.violations
     v.code == "OPA-011"
 }
+
+
+test_digest_pinned_release_is_allowed if {
+    digest := good_input.image.digest
+    candidate := object.union(good_input, {
+        "image": {
+            "ref": sprintf("registry.local/app@%s", [digest]),
+            "tag": "",
+            "digest": digest,
+        },
+    })
+    result := data.release_shield with input as candidate
+    result.allow == true
+}
+
+test_missing_tag_without_pinned_reference_blocks if {
+    candidate := object.union(good_input, {
+        "image": {
+            "ref": "registry.local/app",
+            "tag": "",
+            "digest": good_input.image.digest,
+        },
+    })
+    result := data.release_shield with input as candidate
+    result.allow == false
+    some v in result.violations
+    v.code == "OPA-002"
+}
+
+test_mismatched_pinned_digest_blocks if {
+    candidate := object.union(good_input, {
+        "image": {
+            "ref": "registry.local/app@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "tag": "",
+            "digest": good_input.image.digest,
+        },
+    })
+    result := data.release_shield with input as candidate
+    result.allow == false
+    some v in result.violations
+    v.code == "OPA-002"
+}
+
+test_latest_with_separate_digest_still_blocks if {
+    candidate := object.union(good_input, {
+        "image": {
+            "ref": "registry.local/app:latest",
+            "tag": "latest",
+            "digest": good_input.image.digest,
+        },
+    })
+    result := data.release_shield with input as candidate
+    result.allow == false
+    some v in result.violations
+    v.code == "OPA-002"
+}

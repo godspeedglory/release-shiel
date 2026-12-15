@@ -48,8 +48,23 @@ runs_as_root if lower(image_user) == "root"
 runs_as_root if image_user == "0"
 runs_as_root if startswith(image_user, "0:")
 
-tag_is_mutable if image_tag == "latest"
-tag_is_mutable if image_tag == ""
+# A digest-pinned reference is immutable.
+digest_pinned if {
+    ref := object.get(image, "ref", "")
+    digest := object.get(image, "digest", "")
+    regex.match("^[^@\\s]+@sha256:[a-f0-9]{64}$", ref)
+    endswith(ref, sprintf("@%s", [digest]))
+}
+
+tag_is_mutable if {
+    image_tag == "latest"
+    not digest_pinned
+}
+
+tag_is_mutable if {
+    image_tag == ""
+    not digest_pinned
+}
 
 uses_eol_base if {
 	some base in eol_bases
