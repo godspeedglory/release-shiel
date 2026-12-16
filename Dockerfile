@@ -1,17 +1,15 @@
-FROM python:3.11-slim-bookworm
+FROM python:3.11-alpine3.22
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-RUN apt-get update && \
-    apt-get upgrade -y && \
-    rm -rf /var/lib/apt/lists/*
+RUN apk upgrade --no-cache
 
-RUN groupadd --gid 10001 appgroup && \
-    useradd --uid 10001 --gid 10001 \
-    --no-create-home --shell /usr/sbin/nologin appuser
+RUN addgroup -g 10001 appgroup && \
+    adduser -D -H -u 10001 \
+    -G appgroup -s /sbin/nologin appuser
 
 COPY requirements.txt ./
 
