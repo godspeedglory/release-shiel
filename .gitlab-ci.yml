@@ -9,6 +9,7 @@ stages:
   - security
   - security-gate
   - deploy
+  - guardian
 
 variables:
   DOCKER_IMAGE_PROD: "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
@@ -24,11 +25,16 @@ default:
 # ==========================================
 # STAGE 1: CODE QUALITY
 # ==========================================
+.release-jobs:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - when: on_success
 
 lint-job:
   stage: lint
   image: python:3.11-slim-bookworm
-
+  extends: .release-jobs
   before_script:
     - python -m pip install -r requirements-dev.txt
 
@@ -44,7 +50,7 @@ lint-job:
 test-job:
   stage: test
   image: python:3.11-slim-bookworm
-
+  extends: .release-jobs
   before_script:
     - python -m pip install -r requirements-dev.txt
 
@@ -71,7 +77,7 @@ test-job:
 
 build-job:
   stage: build
-
+  extends: .release-jobs
   image:
     name: gcr.io/kaniko-project/executor:debug
     entrypoint: [""]
@@ -115,7 +121,7 @@ build-job:
 sbom-job:
   stage: security
   image: python:3.11-slim-bookworm
-
+  extends: .release-jobs
   cache:
     key: syft-tools-v1
     paths:
@@ -138,6 +144,7 @@ sbom-job:
 
 trivy-job:
   stage: security
+  extends: .release-jobs
   image: python:3.11-slim-bookworm
   cache:
     key: trivy-db
@@ -161,6 +168,7 @@ trivy-job:
 
 opa-job:
   stage: security
+  extends: .release-jobs
   needs:
     - job: build-job
       artifacts: true
@@ -194,7 +202,7 @@ opa-job:
 security-gate-job:
   stage: security-gate
   image: python:3.11-slim-bookworm
-
+  extends: .release-jobs
   dependencies:
     - build-job
     - sbom-job
@@ -298,8 +306,46 @@ deploy-job:
     - echo "RELEASE SHIELD - Deployment complete"
 
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $DEPLOY_ENABLED == "true"'
       when: on_success
     - when: never
 
   allow_failure: false
+
+guardian-job:
+  stage: guardian
+  image: python:3.11-slim-bookworm
+  tags: [docker]
+  resource_group: release-shield-guardian
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - when: never
+  dependencies: []
+  variables:
+    SECURITY_INSECURE_REGISTRY: "false"
+    TRIVY_CACHE_DIR: "$CI_PROJECT_DIR/.tools/cache/trivy"
+  cache:
+    - key: guardian-trivy-db
+      paths:
+        - .tools/cache/trivy/
+    - key: guardian-history-v1
+      paths:
+        - .guardian-state/
+      policy: pull-push
+  script:
+    - |
+      if [ -n "${GUARDIAN_CA_CERT:-}" ]; then
+        test -f "$GUARDIAN_CA_CERT"
+        cat /etc/ssl/certs/ca-certificates.crt "$GUARDIAN_CA_CERT" > /tmp/guardian-ca-bundle.crt
+        export SSL_CERT_FILE=/tmp/guardian-ca-bundle.crt
+      fi
+    - test -n "$GUARDIAN_IMAGE"
+    - bash security/guardian/scan.sh
+    - python -m security.guardian.history
+  artifacts:
+    when: always
+    paths:
+      - artifacts/guardian/
+    expire_in: 30 days
