@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "pipeline_id": "999003",
+  "commit_sha": "c2a3bc31f878b0827f5e25d70071c9f4cedaf040",
+  "image_digest": "sha256:72bc7c37e43b9a7bf83e72df68eb1ab51f25129e0d3ab851801ffef45b7b310b",
+  "checks": {
+    "image_signature": "NOT_CHECKED",
+    "manifest_signature": "FAILED",
+    "artifact_integrity": "NOT_CHECKED",
+    "image_digest": "NOT_CHECKED",
+    "pipeline_id": "NOT_CHECKED",
+    "commit_sha": "NOT_CHECKED"
+  },
+  "security_gate": "NOT_CHECKED",
+  "predeploy_decision": "DENIED",
+  "deploy_allowed": false,
+  "reasons": [
+    "Invalid manifest signature"
+  ]
+}

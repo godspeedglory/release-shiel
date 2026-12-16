@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "started_at": "2000-01-01T00:00:00+00:00",
+  "pipeline_id": "1001",
+  "commit_sha": "dddddddddddddddddddddddddddddddddddddddd",
+  "attempted_image": "localhost:5050/schk/release-shield@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "previous_image": "localhost:5050/schk/release-shield@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "active_image": "localhost:5050/schk/release-shield@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "predeploy_verification": "PASSED",
+  "health_check": "FAILED",
+  "deployment_success": false,
+  "rollback_attempted": true,
+  "rollback_success": true,
+  "rollback_health_check": "PASSED",
+  "status": "ROLLED_BACK",
+  "error": "New release failed health check",
+  "failed_candidate_removed": true,
+  "finished_at": "2000-01-01T00:01:00+00:00"
+}
