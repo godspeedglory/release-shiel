@@ -1,0 +1,14 @@
+{
+  "Results": [
+    {
+      "Target": "release-shield",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-TEST-001",
+          "PkgName": "demo-package",
+          "Severity": "MEDIUM"
+        }
+      ]
+    }
+  ]
+}

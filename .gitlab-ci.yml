@@ -12,6 +12,7 @@ stages:
   - predeploy
   - reporting
   - deploy
+  - guardian
 
 variables:
   DOCKER_IMAGE_PROD: "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
@@ -118,6 +119,10 @@ default:
 
 lint-job:
   stage: lint
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - when: on_success
   extends: .python-cache
 
   before_script:
@@ -135,6 +140,10 @@ lint-job:
 
 test-job:
   stage: test
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - when: on_success
   extends: .python-cache
 
   before_script:
@@ -173,6 +182,10 @@ test-job:
 
 build-job:
   stage: build
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - when: on_success
 
   image:
     name: gcr.io/kaniko-project/executor:debug
@@ -222,6 +235,10 @@ build-job:
 
 sbom-job:
   stage: security
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - when: on_success
 
   needs:
     - build-job
@@ -248,6 +265,10 @@ sbom-job:
 
 trivy-job:
   stage: security
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - when: on_success
 
   needs:
     - build-job
@@ -274,6 +295,10 @@ trivy-job:
 
 opa-job:
   stage: security
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - when: on_success
 
   needs:
     - build-job
@@ -301,6 +326,10 @@ opa-job:
 
 security-gate-job:
   stage: security-gate
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - when: on_success
 
   needs:
     - build-job
@@ -372,6 +401,8 @@ sign-job:
     expire_in: 30 days
 
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
     - if: '$CI_COMMIT_REF_PROTECTED == "true" && ($CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BRANCH == "feature/infrastructure-v2")'
       when: on_success
     - when: never
@@ -415,6 +446,8 @@ predeploy-job:
     expire_in: 30 days
 
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
     - if: '$CI_COMMIT_REF_PROTECTED == "true" && ($CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BRANCH == "feature/infrastructure-v2")'
       when: on_success
     - when: never
@@ -539,6 +572,8 @@ deploy-job:
     expire_in: 30 days
 
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
     - if: '$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $DEPLOY_ENABLED == "true"'
       when: manual
     - when: never
@@ -551,6 +586,10 @@ deploy-job:
 
 advisor-job:
   stage: security
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - when: on_success
 
   needs:
     - job: trivy-job
@@ -574,6 +613,10 @@ advisor-job:
 
 passport-job:
   stage: reporting
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - when: always
   extends: .python-cache
 
   when: always
@@ -598,5 +641,52 @@ passport-job:
       - artifacts/release-passport.pdf
       - artifacts/release-passport.json
     expire_in: 30 days
+
+  allow_failure: false
+
+# ==========================================
+# GUARDIAN — CONTINUOUS SECURITY MONITORING
+# ==========================================
+
+guardian-job:
+  stage: guardian
+  resource_group: release-shield-guardian
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_REF_PROTECTED == "true"'
+    - when: never
+
+  dependencies: []
+
+  variables:
+    SECURITY_INSECURE_REGISTRY: "false"
+    TRIVY_IGNORE_UNFIXED: "0"
+    TRIVY_CACHE_DIR: "$CI_PROJECT_DIR/.tools/cache/trivy"
+
+  cache:
+    - key: guardian-trivy-db-v2
+      paths:
+        - .tools/cache/trivy/
+      policy: pull-push
+    - key: guardian-history-v2
+      paths:
+        - .guardian-state/
+      policy: pull-push
+
+  script:
+    - test -n "$GUARDIAN_IMAGE"
+    - |
+      case "$GUARDIAN_IMAGE" in
+        "$CI_REGISTRY_IMAGE"@sha256:*) ;;
+        *) echo "Invalid Guardian image repository"; exit 1 ;;
+      esac
+    - bash security/guardian/scan.sh
+    - python -m security.guardian.history
+
+  artifacts:
+    when: always
+    paths:
+      - artifacts/guardian/
+    expire_in: never
 
   allow_failure: false
