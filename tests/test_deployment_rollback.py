@@ -1,7 +1,8 @@
+# pylint: disable=missing-function-docstring,unused-argument,too-many-arguments,too-many-positional-arguments
 """Tests for Release Shield deployment and rollback."""
 
 import unittest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from deploy import release_shield_deploy as deployment
 

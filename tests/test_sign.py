@@ -1,3 +1,4 @@
+# pylint: disable=missing-function-docstring,redefined-outer-name,unused-argument
 """Tests for automated release signing."""
 
 import subprocess

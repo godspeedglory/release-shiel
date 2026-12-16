@@ -1,3 +1,4 @@
+# pylint: disable=missing-function-docstring,redefined-outer-name,unused-argument
 """Tests for pre-deployment security verification."""
 
 import json
