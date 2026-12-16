@@ -95,3 +95,28 @@ HTTP Registry разрешён только для локального
 
 Подписание должно выполняться в изолированном
 доверенном окружении.
+## Predeploy machine-readable report
+
+Predeploy generates predeploy-report.json in --reports-dir.
+
+Schema version: 1.0.
+
+Check statuses:
+- VERIFIED
+- FAILED
+- NOT_CHECKED
+
+Security Gate statuses:
+- ALLOWED
+- BLOCKED
+- NOT_CHECKED
+
+Predeploy decisions:
+- ALLOWED
+- DENIED
+
+The report is saved on successful and failed verification.
+Deployment is denied if verification or report generation fails.
+
+GitLab CI must publish predeploy-report.json using artifacts:when:always.
+

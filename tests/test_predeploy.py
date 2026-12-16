@@ -260,3 +260,203 @@ def test_gate_metadata_mismatch(mock_cosign, release):
 
     with pytest.raises(ValueError, match="Gate metadata mismatch"):
         verify_release(release)
+def read_predeploy_report(release):
+    """Read the generated predeploy report."""
+    path = release.reports_dir / "predeploy-report.json"
+
+    assert path.is_file()
+
+    return json.loads(
+        path.read_text(encoding="utf-8")
+    )
+
+
+@patch("security.trust.predeploy.run_cosign")
+def test_report_allowed(mock_cosign, release):
+    verify_release(release)
+
+    report = read_predeploy_report(release)
+
+    assert report["schema_version"] == "1.0"
+    assert report["pipeline_id"] == PIPELINE
+    assert report["commit_sha"] == COMMIT
+    assert report["image_digest"] == DIGEST
+    assert report["security_gate"] == "ALLOWED"
+    assert report["predeploy_decision"] == "ALLOWED"
+    assert report["deploy_allowed"] is True
+    assert report["reasons"] == []
+
+    assert all(
+        status == "VERIFIED"
+        for status in report["checks"].values()
+    )
+
+
+@patch("security.trust.predeploy.run_cosign")
+def test_report_blocked_gate(mock_cosign, release):
+    update_gate(
+        release,
+        {
+            "decision": "BLOCKED",
+            "deploy_allowed": False,
+            "exit_code": 1,
+        },
+    )
+
+    with pytest.raises(ValueError):
+        verify_release(release)
+
+    report = read_predeploy_report(release)
+
+    assert report["security_gate"] == "BLOCKED"
+    assert report["predeploy_decision"] == "DENIED"
+    assert report["deploy_allowed"] is False
+
+    assert all(
+        status == "VERIFIED"
+        for status in report["checks"].values()
+    )
+
+    assert report["reasons"] == [
+        "Security Gate rejected the release"
+    ]
+
+
+@patch("security.trust.predeploy.run_cosign")
+def test_report_modified_artifact(mock_cosign, release):
+    path = release.reports_dir / "sbom.json"
+    path.write_text('{"modified": true}', encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        verify_release(release)
+
+    report = read_predeploy_report(release)
+
+    assert report["checks"]["manifest_signature"] == "VERIFIED"
+    assert report["checks"]["artifact_integrity"] == "FAILED"
+    assert report["checks"]["image_signature"] == "NOT_CHECKED"
+    assert report["security_gate"] == "NOT_CHECKED"
+    assert report["deploy_allowed"] is False
+
+
+@patch("security.trust.predeploy.run_cosign")
+def test_report_invalid_manifest_signature(mock_cosign, release):
+    mock_cosign.side_effect = ValueError(
+        "Invalid manifest signature"
+    )
+
+    with pytest.raises(ValueError):
+        verify_release(release)
+
+    report = read_predeploy_report(release)
+
+    assert report["checks"]["manifest_signature"] == "FAILED"
+    assert report["checks"]["artifact_integrity"] == "NOT_CHECKED"
+    assert report["checks"]["image_signature"] == "NOT_CHECKED"
+    assert report["deploy_allowed"] is False
+
+
+@patch("security.trust.predeploy.run_cosign")
+def test_report_invalid_image_signature(mock_cosign, release):
+    mock_cosign.side_effect = [
+        None,
+        ValueError("Invalid image signature"),
+    ]
+
+    with pytest.raises(ValueError):
+        verify_release(release)
+
+    report = read_predeploy_report(release)
+
+    assert report["checks"]["manifest_signature"] == "VERIFIED"
+    assert report["checks"]["artifact_integrity"] == "VERIFIED"
+    assert report["checks"]["image_signature"] == "FAILED"
+    assert report["security_gate"] == "NOT_CHECKED"
+    assert report["deploy_allowed"] is False
+
+
+@patch("security.trust.predeploy.run_cosign")
+def test_report_pipeline_mismatch(mock_cosign, release):
+    release.pipeline_id = "999002"
+
+    with pytest.raises(ValueError):
+        verify_release(release)
+
+    report = read_predeploy_report(release)
+
+    assert report["checks"]["pipeline_id"] == "FAILED"
+    assert report["checks"]["commit_sha"] == "VERIFIED"
+    assert report["checks"]["image_digest"] == "VERIFIED"
+    assert report["checks"]["artifact_integrity"] == "VERIFIED"
+    assert report["deploy_allowed"] is False
+
+
+@patch("security.trust.predeploy.run_cosign")
+def test_report_commit_mismatch(mock_cosign, release):
+    release.commit_sha = "c" * 40
+
+    with pytest.raises(ValueError):
+        verify_release(release)
+
+    report = read_predeploy_report(release)
+
+    assert report["checks"]["commit_sha"] == "FAILED"
+    assert report["deploy_allowed"] is False
+
+
+@patch("security.trust.predeploy.run_cosign")
+def test_report_digest_mismatch(mock_cosign, release):
+    release.image = (
+        "localhost:5000/release-shield@sha256:" + "d" * 64
+    )
+
+    with pytest.raises(ValueError):
+        verify_release(release)
+
+    report = read_predeploy_report(release)
+
+    assert report["checks"]["image_digest"] == "FAILED"
+    assert report["deploy_allowed"] is False
+
+
+@patch("security.trust.predeploy.run_cosign")
+def test_report_missing_artifact(mock_cosign, release):
+    (release.reports_dir / "sbom.json").unlink()
+
+    with pytest.raises(OSError):
+        verify_release(release)
+
+    report = read_predeploy_report(release)
+
+    assert report["checks"]["artifact_integrity"] == "FAILED"
+    assert report["predeploy_decision"] == "DENIED"
+    assert report["deploy_allowed"] is False
+    assert report["reasons"]
+
+
+@patch("security.trust.predeploy.run_cosign")
+def test_report_schema(mock_cosign, release):
+    verify_release(release)
+
+    report = read_predeploy_report(release)
+
+    assert set(report) == {
+        "schema_version",
+        "pipeline_id",
+        "commit_sha",
+        "image_digest",
+        "checks",
+        "security_gate",
+        "predeploy_decision",
+        "deploy_allowed",
+        "reasons",
+    }
+
+    assert set(report["checks"]) == {
+        "image_signature",
+        "manifest_signature",
+        "artifact_integrity",
+        "image_digest",
+        "pipeline_id",
+        "commit_sha",
+    }

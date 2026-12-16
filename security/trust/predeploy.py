@@ -15,6 +15,66 @@ from security.trust.verify import (
 )
 
 
+def create_report(args):
+    """Create the initial predeploy report."""
+    return {
+        "schema_version": "1.0",
+        "pipeline_id": str(args.pipeline_id),
+        "commit_sha": args.commit_sha,
+        "image_digest": None,
+        "checks": {
+            "image_signature": "NOT_CHECKED",
+            "manifest_signature": "NOT_CHECKED",
+            "artifact_integrity": "NOT_CHECKED",
+            "image_digest": "NOT_CHECKED",
+            "pipeline_id": "NOT_CHECKED",
+            "commit_sha": "NOT_CHECKED",
+        },
+        "security_gate": "NOT_CHECKED",
+        "predeploy_decision": "DENIED",
+        "deploy_allowed": False,
+        "reasons": [],
+    }
+
+
+def save_report(report, reports_dir):
+    """Save the machine-readable predeploy report."""
+    directory = Path(reports_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+
+    path = directory / "predeploy-report.json"
+
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        dir=directory,
+        prefix=".predeploy-",
+        suffix=".tmp",
+        delete=False,
+    ) as file:
+        temporary_path = Path(file.name)
+
+        try:
+            json.dump(
+                report,
+                file,
+                ensure_ascii=False,
+                indent=2,
+            )
+            file.write("\n")
+        except Exception:
+            file.close()
+            temporary_path.unlink(missing_ok=True)
+            raise
+
+    try:
+        temporary_path.replace(path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+    print(f"[INFO] Predeploy report saved: {path}")
+
+
 def run_cosign(executable, arguments):
     """Execute Cosign and reject unsuccessful verification."""
     result = subprocess.run(
@@ -94,18 +154,61 @@ def verify_gate(path, image_ref, digest, pipeline_id, commit_sha):
             raise ValueError(f"Invalid Gate summary: {field}")
 
 
-def verify_release(args):
+def update_manifest_checks(report, errors):
+    """Map manifest verification errors to individual checks."""
+    identity_fields = (
+        "image_digest",
+        "pipeline_id",
+        "commit_sha",
+    )
+
+    identity_errors = {
+        f"Mismatch: {field}"
+        for field in identity_fields
+    }
+
+    structure_invalid = any(
+        error in (
+            "Mismatch: schema_version",
+            "Unexpected manifest structure",
+        )
+        for error in errors
+    )
+
+    for field in identity_fields:
+        if f"Mismatch: {field}" in errors:
+            report["checks"][field] = "FAILED"
+        elif not structure_invalid:
+            report["checks"][field] = "VERIFIED"
+
+    artifact_errors = [
+        error
+        for error in errors
+        if error not in identity_errors
+    ]
+
+    report["checks"]["artifact_integrity"] = (
+        "FAILED" if artifact_errors else "VERIFIED"
+    )
+
+
+def perform_verification(args, report):
     """Perform all mandatory pre-deployment checks."""
+    checks = report["checks"]
+
     if not re.fullmatch(
         r"[^@\s]+@sha256:[a-f0-9]{64}",
         args.image,
     ):
+        checks["image_digest"] = "FAILED"
         raise ValueError("Image must be referenced by digest")
 
     if args.image.startswith("-"):
+        checks["image_digest"] = "FAILED"
         raise ValueError("Invalid image reference")
 
     digest = args.image.rsplit("@", 1)[1]
+    report["image_digest"] = digest
 
     if args.allow_http_registry:
         if not re.match(
@@ -129,14 +232,10 @@ def verify_release(args):
         manifest = snapshot / "release-manifest.json"
         bundle = snapshot / "release-manifest.sigstore.json"
 
+        checks["manifest_signature"] = "FAILED"
+
         shutil.copyfile(args.manifest, manifest)
         shutil.copyfile(args.bundle, bundle)
-
-        for filename in REQUIRED_ARTIFACTS:
-            shutil.copyfile(
-                Path(args.reports_dir) / filename,
-                snapshot / filename,
-            )
 
         run_cosign(
             args.cosign,
@@ -148,7 +247,16 @@ def verify_release(args):
             ],
         )
 
+        checks["manifest_signature"] = "VERIFIED"
         print("[OK] Manifest signature verified")
+
+        checks["artifact_integrity"] = "FAILED"
+
+        for filename in REQUIRED_ARTIFACTS:
+            shutil.copyfile(
+                Path(args.reports_dir) / filename,
+                snapshot / filename,
+            )
 
         errors = verify_manifest(
             manifest_path=manifest,
@@ -157,6 +265,8 @@ def verify_release(args):
             pipeline_id=args.pipeline_id,
             commit_sha=args.commit_sha,
         )
+
+        update_manifest_checks(report, errors)
 
         if errors:
             raise ValueError("; ".join(errors))
@@ -176,9 +286,14 @@ def verify_release(args):
 
         command.append(args.image)
 
+        checks["image_signature"] = "FAILED"
+
         run_cosign(args.cosign, command)
 
+        checks["image_signature"] = "VERIFIED"
         print("[OK] Docker image signature verified")
+
+        report["security_gate"] = "BLOCKED"
 
         verify_gate(
             snapshot / "gate-decision.json",
@@ -188,7 +303,29 @@ def verify_release(args):
             args.commit_sha,
         )
 
+        report["security_gate"] = "ALLOWED"
+
         print("[OK] Security Gate approved the release")
+
+
+def verify_release(args):
+    """Verify release and save the report on success or failure."""
+    report = create_report(args)
+
+    try:
+        perform_verification(args, report)
+
+        report["predeploy_decision"] = "ALLOWED"
+        report["deploy_allowed"] = True
+
+    except Exception as error:
+        report["reasons"].append(str(error))
+        raise
+
+    finally:
+        save_report(report, args.reports_dir)
+
+    return report
 
 
 def main():
@@ -214,13 +351,13 @@ def main():
     args = parser.parse_args()
 
     print("=" * 55)
-    print("RELEASE SHIELD — PRE-DEPLOYMENT VERIFICATION")
+    print("RELEASE SHIELD - PRE-DEPLOYMENT VERIFICATION")
     print("=" * 55)
 
     try:
         verify_release(args)
 
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+    except Exception as error:
         print(f"[FAIL] {error}")
         print("DEPLOYMENT DENIED")
         return 1
