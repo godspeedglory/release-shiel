@@ -15,11 +15,16 @@ variables:
   PYTHONDONTWRITEBYTECODE: "1"
   PYTHONUNBUFFERED: "1"
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
-  SECURITY_INSECURE_REGISTRY: "true"
+  SECURITY_INSECURE_REGISTRY: "false"
 
 default:
   tags:
     - docker
+
+  before_script:
+    - test -s /etc/gitlab-runner/certs/ca.crt
+    - cp /etc/gitlab-runner/certs/ca.crt /usr/local/share/ca-certificates/release-shield-ca.crt
+    - update-ca-certificates
 
 # ==========================================
 # STAGE 1: CODE QUALITY
@@ -76,6 +81,10 @@ build-job:
     name: gcr.io/kaniko-project/executor:debug
     entrypoint: [""]
 
+  before_script:
+    - test -s /etc/gitlab-runner/certs/ca.crt
+    - cat /etc/gitlab-runner/certs/ca.crt >> /kaniko/ssl/certs/ca-certificates.crt
+
   script:
     - mkdir -p /kaniko/.docker
     - mkdir -p artifacts
@@ -88,8 +97,7 @@ build-job:
         --context "${CI_PROJECT_DIR}" \
         --dockerfile "${CI_PROJECT_DIR}/Dockerfile" \
         --destination "${DOCKER_IMAGE_PROD}" \
-        --digest-file "${CI_PROJECT_DIR}/artifacts/image-digest.txt" \
-        --insecure-registry localhost:5050
+        --digest-file "${CI_PROJECT_DIR}/artifacts/image-digest.txt"
 
     - test -s artifacts/image-digest.txt
 

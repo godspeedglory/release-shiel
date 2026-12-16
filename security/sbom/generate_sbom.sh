@@ -52,7 +52,7 @@ case "$SOURCE" in
 			rs_log "registry $HOST: используется авторизация CI"
 		fi
 
-		if [ "${SECURITY_INSECURE_REGISTRY:-auto}" = "true" ] || rs_is_local_registry "$IMAGE"; then
+		if [ "${SECURITY_INSECURE_REGISTRY:-false}" = "true" ]; then
 			# Для HTTP-registry недостаточно отключить проверку TLS — нужно явно
 			# разрешить работу по http, иначе syft стучится по https и получает отказ.
 			export SYFT_REGISTRY_INSECURE_SKIP_TLS_VERIFY=true
