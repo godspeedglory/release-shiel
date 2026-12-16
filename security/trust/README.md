@@ -120,3 +120,23 @@ Deployment is denied if verification or report generation fails.
 
 GitLab CI must publish predeploy-report.json using artifacts:when:always.
 
+
+## Approved Alpine base image
+
+The OPA-010 allowlist supports:
+- python:3.11-slim-bookworm
+- python:3.11-alpine3.22
+
+All existing Security Gate thresholds and Release Trust
+verification requirements remain unchanged.
+
+Trivy vulnerability detection for Alpine OS packages depends
+on Alpine security advisories and available vulnerability data.
+Unfixed or unpublished vulnerabilities may not be reported.
+
+Zero HIGH and CRITICAL findings do not guarantee the absence
+of vulnerabilities.
+
+All existing security and cryptographic verification
+requirements remain mandatory.
+

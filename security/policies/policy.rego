@@ -171,7 +171,7 @@ summary := {
 # ---------- дополнительные проверки ----------
 
 violations contains v if {
-    not base_image in {"python:3.11-slim-bookworm"}
+    not base_image in {"python:3.11-slim-bookworm", "python:3.11-alpine3.22"}
     v := {"code": "OPA-010", "severity": "high", "title": "Базовый образ вне списка разрешённых", "message": "Базовый образ вне списка разрешённых", "remediation": "Использовать согласованный базовый образ."}
 }
 
