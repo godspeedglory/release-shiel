@@ -10,6 +10,7 @@ stages:
   - security-gate
   - trust
   - predeploy
+  - reporting
   - deploy
 
 variables:
@@ -121,7 +122,7 @@ lint-job:
 
   before_script:
     - *install_ca
-    - python -m pip install -r requirements-dev.txt
+    - python -m pip install -r requirements-dev.txt -r requirements-docs.txt
 
   script:
     - python -m pylint src tests security --fail-under=9.0
@@ -138,7 +139,7 @@ test-job:
 
   before_script:
     - *install_ca
-    - python -m pip install -r requirements-dev.txt
+    - python -m pip install -r requirements-dev.txt -r requirements-docs.txt
 
   script:
     - mkdir -p artifacts
@@ -541,5 +542,61 @@ deploy-job:
     - if: '$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $DEPLOY_ENABLED == "true"'
       when: manual
     - when: never
+
+  allow_failure: false
+
+# ==========================================
+# ADVISOR AND RELEASE PASSPORT
+# ==========================================
+
+advisor-job:
+  stage: security
+
+  needs:
+    - job: trivy-job
+      artifacts: true
+
+  script:
+    - test -s artifacts/trivy-report.json
+    - >
+      python -m advisor.recommend
+      --report artifacts/trivy-report.json
+      --output artifacts/advisor-report.json
+    - test -s artifacts/advisor-report.json
+
+  artifacts:
+    when: always
+    paths:
+      - artifacts/advisor-report.json
+    expire_in: 30 days
+
+  allow_failure: false
+
+passport-job:
+  stage: reporting
+  extends: .python-cache
+
+  when: always
+
+  before_script:
+    - *install_ca
+    - python -m pip install -r requirements-docs.txt
+
+  script:
+    - test -s artifacts/gate-decision.json
+    - >
+      python -m passport.generate
+      --reports-dir artifacts
+      --output artifacts/release-passport.pdf
+      --data-output artifacts/release-passport.json
+    - test -s artifacts/release-passport.pdf
+    - test -s artifacts/release-passport.json
+
+  artifacts:
+    when: always
+    paths:
+      - artifacts/release-passport.pdf
+      - artifacts/release-passport.json
+    expire_in: 30 days
 
   allow_failure: false
