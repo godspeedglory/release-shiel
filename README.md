@@ -2,7 +2,7 @@
 
 RELEASE SHIELD проверяет Docker-образ FastAPI перед выпуском и передаёт на сервер ссылку на проверенную сборку. Это решает две задачи. Критичные находки останавливают выкладку, а сверка SHA-256 помогает обнаружить подмену образа между сборкой, проверками и деплоем.
 
-[Презентация 2.0 (HTML)](docs/defense/Release_Shield_2.0.html) · [PPTX-копия](docs/defense/Release_Shield_2.0.pptx) · [Презентация v1](docs/defense/Release_Shield_Final.pptx) · [Сценарий защиты](docs/demo-scenario.md) · [Отчёт QA](docs/test-report.md) · [Анализ аналогов](docs/competitors.md)
+[Полная презентация v1.0–2.0 (PPTX)](docs/defense/Release_Shield_Full_v1_to_v2.pptx) · [Речь к ней (5 минут)](docs/defense/Release_Shield_Speech_v1_to_v2.docx) · [Презентация 2.0 (HTML)](docs/defense/Release_Shield_2.0.html) · [PPTX-копия](docs/defense/Release_Shield_2.0.pptx) · [Презентация v1](docs/defense/Release_Shield_Final.pptx) · [Сценарий защиты](docs/demo-scenario.md) · [Отчёт QA](docs/test-report.md) · [Анализ аналогов](docs/competitors.md)
 
 Проверки выполняются до развёртывания. Команда видит причину отказа и может повторно изучить состав образа, отчёты и решение без запуска конвейера. Локальный GitLab CE работает в Ubuntu WSL.
 
