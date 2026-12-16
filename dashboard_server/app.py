@@ -5,7 +5,19 @@ from urllib.error import HTTPError,URLError
 from fastapi import FastAPI,HTTPException
 from fastapi.responses import Response
 app=FastAPI()
-FILES={'gate-decision.json':'security-gate-job','trivy-report.json':'trivy-job','sbom.json':'sbom-job','opa-report.json':'opa-job','predeploy-report.json':None,'guardian-report.json':None,'advisor-report.json':None,'release-passport.pdf':None,'rollback-report.json':'deploy-job'}
+FILES = {
+    'gate-decision.json': ('security-gate-job', 'artifacts/gate-decision.json'),
+    'trivy-report.json': ('trivy-job', 'artifacts/trivy-report.json'),
+    'sbom.json': ('sbom-job', 'artifacts/sbom.json'),
+    'opa-report.json': ('opa-job', 'artifacts/opa-report.json'),
+    'predeploy-report.json': ('predeploy-job', 'artifacts/predeploy-report.json'),
+    'guardian-report.json': ('guardian-job', 'artifacts/guardian/guardian-report.json'),
+    'guardian-trivy-report.json': ('guardian-job', 'artifacts/guardian/trivy-report.json'),
+    'guardian-history.jsonl': ('guardian-job', 'artifacts/guardian/history.jsonl'),
+    'advisor-report.json': ('advisor-job', 'artifacts/advisor-report.json'),
+    'release-passport.pdf': ('passport-job', 'artifacts/release-passport.pdf'),
+    'rollback-report.json': ('deploy-job', 'artifacts/rollback-report.json'),
+}
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 
@@ -39,11 +51,11 @@ def pipeline(pid:int):return get(f'pipelines/{pid}')
 def artifact(pid:int,name:str):
     if name not in FILES:raise HTTPException(404,'Unknown artifact')
     for job in sorted(pages(f'pipelines/{pid}/jobs'),key=lambda j:j['id'],reverse=True):
-        if FILES[name] and job['name']!=FILES[name]:continue
+        if job['name'] != FILES[name][0]:continue
         if not (job.get('artifacts_file') or {}).get('filename'):continue
         try:
-            data=get(f'jobs/{job["id"]}/artifacts/artifacts/{name}',True)
-            return Response(data,media_type='application/pdf' if name.endswith('.pdf') else 'application/json',headers={'Content-Disposition':f'attachment; filename="{name}"'})
+            data=get(f'jobs/{job["id"]}/artifacts/{FILES[name][1]}',True)
+            return Response(data,media_type='application/pdf' if name.endswith('.pdf') else 'application/x-ndjson' if name.endswith('.jsonl') else 'application/json',headers={'Content-Disposition':f'attachment; filename="{name}"'})
         except HTTPException as e:
             if e.status_code!=404:raise
     raise HTTPException(404,'Artifact unavailable')
