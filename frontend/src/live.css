@@ -1,0 +1,1 @@
+aside{overflow-y:auto}.live{display:grid;gap:16px}.live code{overflow-wrap:anywhere}.live label{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.live .metrics{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}
