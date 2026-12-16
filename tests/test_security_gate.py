@@ -461,3 +461,96 @@ def test_missing_dependency_graph(reports_dir):
     write_report(reports_dir, "sbom.json", report)
 
     assert_blocked(reports_dir, "SG-009")
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "sbom.json",
+        "trivy-report.json",
+        "opa-report.json",
+    ],
+)
+@pytest.mark.parametrize(
+    "invalid_json",
+    [
+        '{"allow": false, "allow": true}',
+        '{"value": NaN}',
+        '{"value": Infinity}',
+        '{"value": -Infinity}',
+    ],
+    ids=[
+        "duplicate_keys",
+        "nan",
+        "infinity",
+        "negative_infinity",
+    ],
+)
+def test_strict_json_validation(
+    reports_dir,
+    filename,
+    invalid_json,
+):
+    """Reject malformed security reports."""
+
+    create_reports(reports_dir)
+
+    (reports_dir / filename).write_text(
+        invalid_json,
+        encoding="utf-8",
+    )
+
+    assert gate.main() == 1
+
+    report = read_report(
+        reports_dir,
+        "gate-decision.json",
+    )
+
+    assert report["decision"] == "BLOCKED"
+    assert report["deploy_allowed"] is False
+    assert report["exit_code"] == 1
+@pytest.mark.parametrize(
+    "severity",
+    [
+        [],
+        {},
+        None,
+        123,
+        True,
+        "INVALID",
+    ],
+    ids=[
+        "list",
+        "object",
+        "null",
+        "number",
+        "boolean",
+        "unknown_value",
+    ],
+)
+def test_invalid_vulnerability_severity(
+    reports_dir,
+    severity,
+):
+    """Reject invalid vulnerability severity values."""
+
+    create_reports(reports_dir)
+
+    report = read_report(
+        reports_dir,
+        "trivy-report.json",
+    )
+
+    report["Results"][0]["Vulnerabilities"] = [
+        {
+            "VulnerabilityID": "TEST-INVALID",
+            "Severity": severity,
+        }
+    ]
+
+    write_report(
+        reports_dir,
+        "trivy-report.json",
+        report,
+    )
+
+    assert_blocked(reports_dir, "SG-007")

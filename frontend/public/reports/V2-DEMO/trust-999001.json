@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "pipeline_id": "999001",
+  "commit_sha": "c2a3bc31f878b0827f5e25d70071c9f4cedaf040",
+  "image_digest": "sha256:72bc7c37e43b9a7bf83e72df68eb1ab51f25129e0d3ab851801ffef45b7b310b",
+  "checks": {
+    "image_signature": "VERIFIED",
+    "manifest_signature": "VERIFIED",
+    "artifact_integrity": "VERIFIED",
+    "image_digest": "VERIFIED",
+    "pipeline_id": "VERIFIED",
+    "commit_sha": "VERIFIED"
+  },
+  "security_gate": "BLOCKED",
+  "predeploy_decision": "DENIED",
+  "deploy_allowed": false,
+  "reasons": [
+    "Security Gate rejected the release"
+  ]
+}

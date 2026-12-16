@@ -29,3 +29,9 @@ artifacts/
 # Operating system
 .DS_Store
 Thumbs.db
+
+# Guardian CI state
+.guardian-state/
+.tools/
+.venv311/
+~$*

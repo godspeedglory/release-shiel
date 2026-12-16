@@ -50,7 +50,7 @@ else
 		TRIVY_ARGS+=(--username "$CI_REGISTRY_USER" --password "${CI_REGISTRY_PASSWORD:-}")
 	fi
 
-	if [ "${SECURITY_INSECURE_REGISTRY:-auto}" = "true" ] || rs_is_local_registry "$IMAGE"; then
+	if [ "${SECURITY_INSECURE_REGISTRY:-false}" = "true" ]; then
 		rs_log "registry считается недоверенным по TLS — включаю --insecure"
 		TRIVY_ARGS+=(--insecure)
 	fi

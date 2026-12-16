@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "started_at": "2026-12-16T15:41:25.123838+00:00",
+  "pipeline_id": null,
+  "commit_sha": null,
+  "attempted_image": null,
+  "previous_image": null,
+  "active_image": null,
+  "predeploy_verification": "NOT_PASSED",
+  "health_check": "NOT_CHECKED",
+  "deployment_success": false,
+  "rollback_attempted": false,
+  "rollback_success": false,
+  "rollback_health_check": "NOT_CHECKED",
+  "status": "REJECTED",
+  "error": "'image'",
+  "finished_at": "2026-12-16T15:41:25.127848+00:00"
+}
