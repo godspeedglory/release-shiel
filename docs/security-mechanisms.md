@@ -125,3 +125,16 @@ Security Gate заблокировал релиз в Pipeline № 3 из-за 21
 | R-03 | Деплой | В № 7 подтверждён запуск по дайджесту из `release.digest`. |
 | R-04 | TLS для Registry | Открыто. Для перехода с HTTP нужны доверенный сертификат и отключение небезопасного режима клиентов. |
 | R-05 | Граф CycloneDX | В № 6 есть граф. Gate проверяет структуру и наличие связей (`SG-009`). Полнота графа требует отдельной проверки. |
+
+## 9. Release Shield 2.0: новые механизмы
+
+| Механизм | Что делает | Подтверждение / границы |
+|---|---|---|
+| Security Gate 2.0 | строгий JSON (дубли ключей, NaN/Infinity), SG-008 — сверка дайджестов трёх отчётов и сборки, SG-009 — граф SBOM | security_gate.py, tests/test_security_gate.py; полный негативный прогон в CI не подтверждён |
+| 16 политик OPA | 7 правил policy.rego + container_policy (OPA-008…016): privileged, capabilities, no-new-privileges, read-only rootfs, docker.sock, UID/GID, allowlist баз, digest | policy.rego, container_policy.rego; 28 тестов OPA; требуется запуск check_container.py в CI |
+| Release Shield Trust | манифест артефактов SHA-256, Cosign-подпись образа и манифеста, predeploy-проверка; predeploy-report.json со статусами VERIFIED/FAILED/NOT_CHECKED | security/trust/*, 84 Python-теста; позитивный сценарий с реальным Cosign не подтверждён |
+| Release Shield Advisor | рекомендации по пакетам и каждой CVE, версия исправления, действия, признак отсутствия фикса | advisor/recommend.py; реальный отчёт Pipeline № 3 — 68 находок, 21 пакет |
+| PDF-паспорт | автоматическая сборка отчёта из JSON: идентификация, проверки, Trust, причины, рекомендации, контрольные суммы | passport/generate.py; паспорта BLOCKED и ALLOWED сгенерированы |
+
+Ограничение: Trust, новые политики и Advisor/паспорт ещё не интегрированы в
+`.gitlab-ci.yml` и дашборд; Guardian, Rollback и HTTPS Registry отсутствуют.

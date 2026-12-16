@@ -33,3 +33,5 @@ Thumbs.db
 # Guardian CI state
 .guardian-state/
 .tools/
+.venv311/
+~$*
