@@ -1,0 +1,9 @@
+{
+  "new_vulnerabilities": [],
+  "severity_changes": [],
+  "warnings": [],
+  "warning_count": 0,
+  "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "checked_at": "2026-12-16T15:57:14.082870+00:00",
+  "status": "OK"
+}

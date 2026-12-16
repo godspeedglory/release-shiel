@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "tool": "release-shield-advisor",
+  "generated_at": "2026-12-16T16:33:20+00:00",
+  "source": {
+    "report": "trivy-report.json",
+    "image": "localhost:5050/schk/release-shield:d42ddbbab351dee270a6248f920f5e169f713e41",
+    "image_digest": "sha256:659dfb92d3f6bad59ce6cf70cba5296741577e9053448d1fea73b9d09b44716d",
+    "scan_created_at": "2026-12-13T16:19:20.170989413Z",
+    "os": "12.15"
+  },
+  "summary": {
+    "total_vulnerabilities": 0,
+    "by_severity": {
+      "CRITICAL": 0,
+      "HIGH": 0,
+      "MEDIUM": 0,
+      "LOW": 0,
+      "UNKNOWN": 0
+    },
+    "packages": 0,
+    "packages_with_fix": 0,
+    "packages_without_fix": 0,
+    "vulnerabilities_with_fix": 0,
+    "vulnerabilities_without_fix": 0
+  },
+  "recommendations": [],
+  "vulnerabilities": [],
+  "disclaimer": "Рекомендации сформированы автоматически по данным отчёта Trivy и не гарантируют безопасность обновления. После любых изменений необходимо пересобрать образ, повторить тесты и сканирование."
+}

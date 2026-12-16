@@ -1,0 +1,23 @@
+{
+  "new_vulnerabilities": [
+    {
+      "target": "release-shield",
+      "package": "demo-library",
+      "cve": "CVE-TEST-002",
+      "severity": "CRITICAL"
+    }
+  ],
+  "severity_changes": [],
+  "warnings": [
+    {
+      "target": "release-shield",
+      "package": "demo-library",
+      "cve": "CVE-TEST-002",
+      "severity": "CRITICAL"
+    }
+  ],
+  "warning_count": 1,
+  "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "checked_at": "2026-12-16T10:43:40.576898+00:00",
+  "status": "WARNING"
+}

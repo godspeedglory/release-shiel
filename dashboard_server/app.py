@@ -5,7 +5,7 @@ from urllib.error import HTTPError,URLError
 from fastapi import FastAPI,HTTPException
 from fastapi.responses import Response
 app=FastAPI()
-FILES={'gate-decision.json':'security-gate-job','trivy-report.json':'trivy-job','sbom.json':'sbom-job','opa-report.json':'opa-job','predeploy-report.json':None,'guardian-report.json':None,'advisor-report.json':None,'release-passport.pdf':None}
+FILES={'gate-decision.json':'security-gate-job','trivy-report.json':'trivy-job','sbom.json':'sbom-job','opa-report.json':'opa-job','predeploy-report.json':None,'guardian-report.json':None,'advisor-report.json':None,'release-passport.pdf':None,'rollback-report.json':'deploy-job'}
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 
