@@ -287,6 +287,14 @@ def start_container(image, name=CONTAINER, port="8000"):
         validate_image(image),
     ])
 
+    # Validate the actual runtime container configuration.
+    run([
+        "/usr/bin/python3",
+        "-I",
+        str(TRUST_DIR / "security/policies/check_container.py"),
+        name,
+    ], timeout=240)
+
 
 def wait_for_health(name=CONTAINER, url=HEALTH_URL):
     deadline = time.monotonic() + HEALTH_TIMEOUT

@@ -84,7 +84,7 @@ def sign_release(args):
     print("[OK] Release integrity verified", flush=True)
 
     image_command = [
-        "sign",
+        "sign", "--yes",
         "--key", str(private_key),
     ]
 
@@ -111,7 +111,7 @@ def sign_release(args):
     run_signing(
         args.cosign,
         [
-            "sign-blob",
+            "sign-blob", "--yes",
             "--key", str(private_key),
             "--bundle", str(bundle),
             str(manifest),

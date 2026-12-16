@@ -77,6 +77,10 @@ rs_log "генерация SBOM: цель $TARGET"
 CATALOGERS=(--select-catalogers "-file")
 
 if ! "$SYFT" "$TARGET" -q "${CATALOGERS[@]}" -o "cyclonedx-json=$REPORT"; then
+        if [ "${CI:-false}" = "true" ]; then
+                rs_die "CI: image SBOM generation failed"
+        fi
+
 	if [ "$SOURCE" = "image" ]; then
 		rs_log "не удалось просканировать образ — откатываюсь на анализ исходников (без графа зависимостей)"
 		SOURCE="project"

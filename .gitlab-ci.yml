@@ -1,4 +1,4 @@
-# RELEASE SHIELD
+# RELEASE SHIELD 2.0
 # Team: SCHK
 # Secure CI/CD Pipeline
 
@@ -8,6 +8,8 @@ stages:
   - build
   - security
   - security-gate
+  - trust
+  - predeploy
   - deploy
 
 variables:
@@ -16,15 +18,98 @@ variables:
   PYTHONUNBUFFERED: "1"
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
   SECURITY_INSECURE_REGISTRY: "false"
+  TRIVY_IGNORE_UNFIXED: "0"
+  SBOM_SOURCE: "image"
+  COSIGN_VERSION: "v3.1.6"
 
 default:
+  image: python:3.11-slim-bookworm
+
   tags:
     - docker
 
   before_script:
-    - test -s /etc/gitlab-runner/certs/ca.crt
-    - cp /etc/gitlab-runner/certs/ca.crt /usr/local/share/ca-certificates/release-shield-ca.crt
-    - update-ca-certificates
+    - &install_ca |
+      test -s /etc/gitlab-runner/certs/ca.crt
+      cp /etc/gitlab-runner/certs/ca.crt \
+        /usr/local/share/ca-certificates/release-shield-ca.crt
+      update-ca-certificates
+
+# ==========================================
+# SHARED CONFIGURATION
+# ==========================================
+
+.python-cache:
+  cache:
+    key:
+      prefix: python311-v2
+      files:
+        - requirements.txt
+        - requirements-dev.txt
+    paths:
+      - .cache/pip/
+    policy: pull-push
+
+.cosign-setup:
+  before_script:
+    - *install_ca
+    - apt-get update
+    - apt-get install -y --no-install-recommends curl
+    - |
+      curl --fail --silent --show-error --location \
+        "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-linux-amd64" \
+        -o /usr/local/bin/cosign
+
+      echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  /usr/local/bin/cosign" \
+        | sha256sum -c -
+
+      chmod 755 /usr/local/bin/cosign
+
+    - cosign version
+
+    - |
+      export DOCKER_CONFIG="$(mktemp -d)"
+      chmod 700 "$DOCKER_CONFIG"
+      trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+
+      python - <<'PY'
+      import os
+      import json
+      import base64
+      from pathlib import Path
+
+      auth = base64.b64encode(
+          (
+              os.environ["CI_REGISTRY_USER"]
+              + ":"
+              + os.environ["CI_REGISTRY_PASSWORD"]
+          ).encode()
+      ).decode()
+
+      config = {
+          "auths": {
+              os.environ["CI_REGISTRY"]: {
+                  "auth": auth
+              }
+          }
+      }
+
+      path = Path(os.environ["DOCKER_CONFIG"]) / "config.json"
+      path.write_text(json.dumps(config))
+      path.chmod(0o600)
+      PY
+
+.release-ref:
+  script:
+    - &load_release_ref |
+      export IMAGE_DIGEST="$(cat artifacts/image-digest.txt)"
+
+      printf '%s\n' "$IMAGE_DIGEST" \
+        | grep -Eq '^sha256:[a-f0-9]{64}$'
+
+      export DOCKER_IMAGE_PROD="${CI_REGISTRY_IMAGE}@${IMAGE_DIGEST}"
+
+      echo "Verified release reference: $DOCKER_IMAGE_PROD"
 
 # ==========================================
 # STAGE 1: CODE QUALITY
@@ -32,9 +117,10 @@ default:
 
 lint-job:
   stage: lint
-  image: python:3.11-slim-bookworm
+  extends: .python-cache
 
   before_script:
+    - *install_ca
     - python -m pip install -r requirements-dev.txt
 
   script:
@@ -48,19 +134,29 @@ lint-job:
 
 test-job:
   stage: test
-  image: python:3.11-slim-bookworm
+  extends: .python-cache
 
   before_script:
+    - *install_ca
     - python -m pip install -r requirements-dev.txt
 
   script:
     - mkdir -p artifacts
-    - python -m pytest --cov=src --cov=security.gate --cov-fail-under=80 --cov-report=term-missing --cov-report=xml:artifacts/coverage.xml --junitxml=artifacts/pytest.xml tests
+    - >
+      python -m pytest
+      --cov=src
+      --cov=security.gate
+      --cov-fail-under=80
+      --cov-report=term-missing
+      --cov-report=xml:artifacts/coverage.xml
+      --junitxml=artifacts/pytest.xml
+      tests
 
   artifacts:
     when: always
     paths:
-      - artifacts/
+      - artifacts/coverage.xml
+      - artifacts/pytest.xml
     reports:
       junit: artifacts/pytest.xml
       coverage_report:
@@ -86,11 +182,12 @@ build-job:
     - cat /etc/gitlab-runner/certs/ca.crt >> /kaniko/ssl/certs/ca-certificates.crt
 
   script:
-    - mkdir -p /kaniko/.docker
-    - mkdir -p artifacts
+    - mkdir -p /kaniko/.docker artifacts
 
     - |
-      echo "{\"auths\":{\"$CI_REGISTRY\":{\"username\":\"$CI_REGISTRY_USER\",\"password\":\"$CI_REGISTRY_PASSWORD\"}}}" > /kaniko/.docker/config.json
+      umask 077
+      echo "{\"auths\":{\"$CI_REGISTRY\":{\"username\":\"$CI_REGISTRY_USER\",\"password\":\"$CI_REGISTRY_PASSWORD\"}}}" \
+        > /kaniko/.docker/config.json
 
     - |
       /kaniko/executor \
@@ -102,7 +199,9 @@ build-job:
     - test -s artifacts/image-digest.txt
 
     - |
-      printf 'IMAGE_DIGEST=%s\n' "$(cat artifacts/image-digest.txt)" > artifacts/build.env
+      printf 'IMAGE_DIGEST=%s\n' \
+        "$(cat artifacts/image-digest.txt)" \
+        > artifacts/build.env
 
     - cat artifacts/build.env
 
@@ -122,15 +221,18 @@ build-job:
 
 sbom-job:
   stage: security
-  image: python:3.11-slim-bookworm
+
+  needs:
+    - build-job
 
   cache:
-    key: syft-tools-v1
+    key: syft-tools-v2
     paths:
       - .tools/bin/
     policy: pull-push
 
   script:
+    - *load_release_ref
     - mkdir -p artifacts
     - bash security/sbom/generate_sbom.sh
     - test -s artifacts/sbom.json
@@ -143,17 +245,20 @@ sbom-job:
 
   allow_failure: false
 
-
 trivy-job:
   stage: security
-  image: python:3.11-slim-bookworm
+
+  needs:
+    - build-job
+
   cache:
-    key: trivy-db
+    key: trivy-db-v2
     paths:
       - .tools/cache/trivy/
     policy: pull-push
 
   script:
+    - *load_release_ref
     - mkdir -p artifacts
     - bash security/scanning/scan_image.sh
     - test -s artifacts/trivy-report.json
@@ -166,20 +271,18 @@ trivy-job:
 
   allow_failure: false
 
-
 opa-job:
   stage: security
+
   needs:
-    - job: build-job
-      artifacts: true
-    - job: sbom-job
-      artifacts: true
-    - job: trivy-job
-      artifacts: true
-  image: python:3.11-slim-bookworm
+    - build-job
+    - sbom-job
+    - trivy-job
 
   script:
+    - *load_release_ref
     - mkdir -p artifacts
+    - bash security/policies/check_policy.sh --test
     - bash security/policies/check_policy.sh
     - test -s artifacts/opa-report.json
 
@@ -195,21 +298,17 @@ opa-job:
 # STAGE 5: SECURITY GATE
 # ==========================================
 
-# ==========================================
-# STAGE 5: SECURITY GATE
-# ==========================================
-
 security-gate-job:
   stage: security-gate
-  image: python:3.11-slim-bookworm
 
-  dependencies:
+  needs:
     - build-job
     - sbom-job
     - trivy-job
     - opa-job
 
   script:
+    - *load_release_ref
     - mkdir -p artifacts
     - python security/gate/security_gate.py
 
@@ -222,21 +321,128 @@ security-gate-job:
   allow_failure: false
 
 # ==========================================
-# STAGE 6: DEPLOYMENT
+# STAGE 6: RELEASE TRUST
+# ==========================================
+
+sign-job:
+  stage: trust
+  extends: .cosign-setup
+
+  needs:
+    - build-job
+    - sbom-job
+    - trivy-job
+    - opa-job
+    - security-gate-job
+
+  environment:
+    name: trust-signing
+    action: prepare
+
+  script:
+    - *load_release_ref
+    - test -s "$COSIGN_PRIVATE_KEY"
+    - test -s "$COSIGN_PUBLIC_KEY"
+    - test -n "$COSIGN_PASSWORD"
+
+    - >
+      python -m security.trust.manifest
+      --reports-dir artifacts
+      --image-digest "$IMAGE_DIGEST"
+      --pipeline-id "$CI_PIPELINE_ID"
+      --commit-sha "$CI_COMMIT_SHA"
+      --output artifacts/release-manifest.json
+
+    - >
+      python -m security.trust.sign
+      --image "$DOCKER_IMAGE_PROD"
+      --manifest artifacts/release-manifest.json
+      --bundle artifacts/release-manifest.sigstore.json
+      --reports-dir artifacts
+      --private-key "$COSIGN_PRIVATE_KEY"
+      --public-key "$COSIGN_PUBLIC_KEY"
+      --pipeline-id "$CI_PIPELINE_ID"
+      --commit-sha "$CI_COMMIT_SHA"
+
+  artifacts:
+    paths:
+      - artifacts/release-manifest.json
+      - artifacts/release-manifest.sigstore.json
+    expire_in: 30 days
+
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true" && ($CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BRANCH == "feature/infrastructure-v2")'
+      when: on_success
+    - when: never
+
+  allow_failure: false
+
+# ==========================================
+# STAGE 7: PREDEPLOY VERIFICATION
+# ==========================================
+
+predeploy-job:
+  stage: predeploy
+  extends: .cosign-setup
+
+  needs:
+    - build-job
+    - sbom-job
+    - trivy-job
+    - opa-job
+    - security-gate-job
+    - sign-job
+
+  script:
+    - *load_release_ref
+    - test -s "$COSIGN_PUBLIC_KEY"
+
+    - >
+      python -m security.trust.predeploy
+      --image "$DOCKER_IMAGE_PROD"
+      --manifest artifacts/release-manifest.json
+      --bundle artifacts/release-manifest.sigstore.json
+      --reports-dir artifacts
+      --public-key "$COSIGN_PUBLIC_KEY"
+      --pipeline-id "$CI_PIPELINE_ID"
+      --commit-sha "$CI_COMMIT_SHA"
+
+  artifacts:
+    when: always
+    paths:
+      - artifacts/predeploy-report.json
+    expire_in: 30 days
+
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true" && ($CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BRANCH == "feature/infrastructure-v2")'
+      when: on_success
+    - when: never
+
+  allow_failure: false
+
+# ==========================================
+# STAGE 8: DEPLOYMENT AND ROLLBACK
 # ==========================================
 
 deploy-job:
   stage: deploy
-  image: python:3.11-slim-bookworm
 
   needs:
-    - job: security-gate-job
-      artifacts: true
+    - build-job
+    - sbom-job
+    - trivy-job
+    - opa-job
+    - security-gate-job
+    - sign-job
+    - predeploy-job
+
+  resource_group: production
 
   environment:
     name: production
 
   before_script:
+    - *install_ca
     - apt-get update
     - apt-get install -y --no-install-recommends openssh-client
     - mkdir -p ~/.ssh
@@ -247,67 +453,93 @@ deploy-job:
     - chmod 644 ~/.ssh/known_hosts
 
   script:
+    - *load_release_ref
+
     - |
-      python -c "
-      import json
+      python - <<'PY'
       import os
-      import re
+      import json
+      import base64
       from pathlib import Path
 
+      root = Path("artifacts")
+
       report = json.loads(
-          Path('artifacts/gate-decision.json').read_text()
+          (root / "predeploy-report.json").read_text()
       )
 
-      if report.get('deploy_allowed') is not True:
-          raise SystemExit('RELEASE BLOCKED')
+      if report.get("deploy_allowed") is not True:
+          raise SystemExit("DEPLOYMENT DENIED")
 
-      if report.get('decision') != 'ALLOWED':
-          raise SystemExit('INVALID RELEASE DECISION')
-
-      release = report.get('release', {})
+      if report.get("predeploy_decision") != "ALLOWED":
+          raise SystemExit("PREDEPLOY REJECTED")
 
       expected = {
-          'commit_sha': os.environ['CI_COMMIT_SHA'],
-          'pipeline_id': os.environ['CI_PIPELINE_ID'],
-          'image': os.environ['DOCKER_IMAGE_PROD']
+          "pipeline_id": os.environ["CI_PIPELINE_ID"],
+          "commit_sha": os.environ["CI_COMMIT_SHA"],
+          "image_digest": os.environ["IMAGE_DIGEST"],
       }
 
       for key, value in expected.items():
-          if not value or release.get(key) != value:
-              raise SystemExit(f'RELEASE IDENTITY MISMATCH: {key}')
+          if report.get(key) != value:
+              raise SystemExit(
+                  f"Release identity mismatch: {key}"
+              )
 
-      digest = release.get('digest')
-
-      if not isinstance(digest, str) or not re.fullmatch(
-          r'sha256:[a-f0-9]{64}', digest
-      ):
-          raise SystemExit('INVALID OR MISSING IMAGE DIGEST')
-
-      image_ref = os.environ['CI_REGISTRY_IMAGE'] + '@' + digest
-
-      Path('artifacts/deploy-image.txt').write_text(
-          image_ref,
-          encoding='utf-8'
+      required = (
+          "sbom.json",
+          "trivy-report.json",
+          "opa-report.json",
+          "gate-decision.json",
+          "release-manifest.json",
+          "release-manifest.sigstore.json",
       )
 
-      print('SECURITY GATE: RELEASE ALLOWED')
-      print('RELEASE IDENTITY: VERIFIED')
-      print('VERIFIED IMAGE: ' + image_ref)
-      "
+      package = {
+          "image": os.environ["DOCKER_IMAGE_PROD"],
+          "pipeline_id": os.environ["CI_PIPELINE_ID"],
+          "commit_sha": os.environ["CI_COMMIT_SHA"],
+          "files": {
+              name: base64.b64encode(
+                  (root / name).read_bytes()
+              ).decode()
+              for name in required
+          },
+      }
 
-    - export DEPLOY_IMAGE="$(cat artifacts/deploy-image.txt)"
-    - test -n "$DEPLOY_IMAGE"
+      Path("/tmp/release-package.json").write_text(
+          json.dumps(package)
+      )
+      PY
 
     - |
-      ssh -o StrictHostKeyChecking=yes \
-        -i ~/.ssh/key "$SSH_USER@$SSH_HOST" \
-        "sudo -n /usr/local/sbin/release-shield-deploy '$DEPLOY_IMAGE'"
+      rc=0
 
-    - echo "RELEASE SHIELD - Deployment complete"
+      ssh \
+        -o BatchMode=yes \
+        -o StrictHostKeyChecking=yes \
+        -o ConnectTimeout=15 \
+        -i ~/.ssh/key \
+        "$SSH_USER@$SSH_HOST" \
+        "sudo -n /usr/local/sbin/release-shield-deploy" \
+        < /tmp/release-package.json \
+        > artifacts/rollback-report.json || rc=$?
+
+      rm -f /tmp/release-package.json
+
+      python -m json.tool artifacts/rollback-report.json
+
+      exit "$rc"
+
+  artifacts:
+    when: always
+    paths:
+      - artifacts/rollback-report.json
+    expire_in: 30 days
 
   rules:
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $DEPLOY_ENABLED == "true"'
-      when: on_success
+    - if: '$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $DEPLOY_ENABLED == "true"'
+      when: manual
     - when: never
 
   allow_failure: false
