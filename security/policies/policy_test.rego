@@ -174,3 +174,63 @@ test_latest_with_separate_digest_still_blocks if {
     some v in result.violations
     v.code == "OPA-002"
 }
+
+test_alpine_base_is_allowed if {
+    candidate := object.union(good_input, {
+        "dockerfile": object.union(good_input.dockerfile, {
+            "base_image": "python:3.11-alpine3.22"
+        })
+    })
+    result := data.release_shield with input as candidate
+    result.allow == true
+    count(result.violations) == 0
+}
+
+test_alpine_latest_base_is_blocked if {
+    candidate := object.union(good_input, {
+        "dockerfile": object.union(good_input.dockerfile, {
+            "base_image": "python:alpine"
+        })
+    })
+    result := data.release_shield with input as candidate
+    result.allow == false
+    some v in result.violations
+    v.code == "OPA-010"
+}
+
+test_alpine_with_high_vulnerabilities_is_blocked if {
+    candidate := object.union(good_input, {
+        "dockerfile": object.union(good_input.dockerfile, {
+            "base_image": "python:3.11-alpine3.22"
+        }),
+        "trivy": {
+            "available": true,
+            "critical": 0,
+            "high": 1,
+            "total": 1
+        }
+    })
+    result := data.release_shield with input as candidate
+    result.allow == false
+    some v in result.violations
+    v.code == "OPA-004"
+}
+
+test_alpine_with_critical_vulnerabilities_is_blocked if {
+    candidate := object.union(good_input, {
+        "dockerfile": object.union(good_input.dockerfile, {
+            "base_image": "python:3.11-alpine3.22"
+        }),
+        "trivy": {
+            "available": true,
+            "critical": 1,
+            "high": 0,
+            "total": 1
+        }
+    })
+    result := data.release_shield with input as candidate
+    result.allow == false
+    some v in result.violations
+    v.code == "OPA-003"
+}
+
