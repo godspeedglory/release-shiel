@@ -391,6 +391,8 @@ def restore_previous(previous, report):
 def deploy(report):
     previous = None
     cutover_started = False
+    candidate_attempted = False
+    legacy_id = None
 
     try:
         release = load_release()
@@ -437,12 +439,25 @@ def deploy(report):
         if previous is None:
             preflight(release["image"])
 
+            if container_exists(CONTAINER):
+                legacy_id = run([
+                    DOCKER, "inspect", "--format",
+                    "{{.Id}}", CONTAINER,
+                ])
+
+                if not re.fullmatch(r"[a-f0-9]{64}", legacy_id):
+                    raise RuntimeError("Invalid legacy container ID")
+
+                if not wait_for_health():
+                    raise RuntimeError("Legacy container is not healthy")
+
         cutover_started = True
 
         if container_exists(CONTAINER):
             run([DOCKER, "stop", CONTAINER])
             run([DOCKER, "rename", CONTAINER, BACKUP])
 
+        candidate_attempted = True
         start_container(release["image"])
 
         if not wait_for_health():
@@ -463,6 +478,16 @@ def deploy(report):
     except Exception as error:
         report["error"] = str(error)
 
+        if candidate_attempted:
+            try:
+                remove_container(CONTAINER)
+                report["failed_candidate_removed"] = True
+            except Exception as cleanup_error:
+                report["failed_candidate_removed"] = False
+                report["cleanup_error"] = str(cleanup_error)
+                report["status"] = "CLEANUP_FAILED"
+                return
+
         if cutover_started and previous:
             restore_previous(previous, report)
 
@@ -475,6 +500,34 @@ def deploy(report):
             report["legacy_backup_preserved"] = (
                 container_exists(BACKUP)
             )
+
+            if legacy_id:
+                report["legacy_recovery_attempted"] = True
+
+                try:
+                    current_name = run([
+                        DOCKER, "inspect", "--format",
+                        "{{.Name}}", legacy_id,
+                    ])
+
+                    if current_name == f"/{BACKUP}":
+                        run([DOCKER, "rename", legacy_id, CONTAINER])
+                    elif current_name != f"/{CONTAINER}":
+                        raise RuntimeError("Unexpected legacy container name")
+
+                    run([DOCKER, "start", legacy_id])
+
+                    if not wait_for_health():
+                        raise RuntimeError("Legacy recovery health check failed")
+
+                    report["legacy_recovery_success"] = True
+                    report["legacy_backup_preserved"] = False
+                    report["status"] = "LEGACY_RECOVERED"
+
+                except Exception as recovery_error:
+                    report["legacy_recovery_success"] = False
+                    report["legacy_recovery_error"] = str(recovery_error)
+                    report["status"] = "LEGACY_RECOVERY_FAILED"
 
         else:
             report["status"] = "REJECTED"
