@@ -12,8 +12,6 @@ RELEASE SHIELD проверяет Docker-образ FastAPI перед выпу�
 
 ![Путь релиза от GitLab CE до FastAPI и отдельный путь отчётов в Dashboard](docs/architecture/architecture.svg)
 
-[PNG 3840 × 2160](docs/architecture/architecture.png) · [редактируемый SVG](docs/architecture/architecture.svg) · [исходник на Python](docs/architecture/architecture.py)
-
 GitHub служит общим репозиторием команды. Конвейер работает в локальном GitLab CE. Изменения в GitHub автоматически в этот GitLab не передаются. Схема отражает реализацию запуска № 7. Чтобы обновить SVG, выполните `python docs/architecture/architecture.py`. Для PNG экспортируйте весь лист шириной 3840 пикселей с установленным Arial.
 
 1. **Качество кода.** GitLab Runner с тегом docker выполняет Pylint (порог 9,0) и pytest (покрытие от 80 %).
